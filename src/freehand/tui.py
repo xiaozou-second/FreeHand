@@ -42,10 +42,25 @@ from prompt_toolkit.layout.processors import (
     TransformationInput,
 )
 from prompt_toolkit.layout.utils import explode_text_fragments
+from prompt_toolkit.output import Output, create_output
+from prompt_toolkit.output.vt100 import Vt100_Output
+from prompt_toolkit.output.win32 import NoConsoleScreenBufferError
 from prompt_toolkit.selection import PasteMode, SelectionState, SelectionType
 from prompt_toolkit.utils import get_cwidth
 
 from freehand import meter
+
+
+def default_output() -> Output:
+    """The output prompt_toolkit picks, but in a Windows terminal that is not a console (Git Bash, mintty, a
+    pipe) it would find no screen buffer to drive; those still take VT100."""
+    import sys
+
+    try:
+        return create_output()
+    except NoConsoleScreenBufferError:
+        return Vt100_Output.from_pty(sys.stdout, term=os.environ.get("TERM") or "xterm-256color")
+
 
 Fragments = list[tuple[str, str]]
 SHORTCUTS = [("/", "commands"), ("@", "mention a file"), ("!", "shell command"),

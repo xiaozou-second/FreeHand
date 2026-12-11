@@ -1,0 +1,3 @@
+# Checked out with LF on every host: the model reads prompt.md and the scripts run under bash, where a CRLF from
+# core.autocrlf would change what it sees and break `#!/usr/bin/env bash`.
+* text=auto eol=lf

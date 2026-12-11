@@ -4,12 +4,15 @@ from __future__ import annotations
 import io
 import os
 import re
-import termios
 import threading
 from types import SimpleNamespace
 
 import pytest
-from prompt_toolkit.document import Document
+
+termios = pytest.importorskip("termios", reason="a terminal's own settings are read through a POSIX pseudo-terminal")
+pytest.importorskip("fcntl", reason="a terminal's own settings are read through a POSIX pseudo-terminal")
+
+from prompt_toolkit.document import Document  # noqa: E402
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.input.vt100_parser import Vt100Parser
 from prompt_toolkit.keys import Keys

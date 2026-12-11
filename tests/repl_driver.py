@@ -3,6 +3,7 @@ for the model to go idle between steps."""
 from __future__ import annotations
 
 import io
+import sys
 import threading
 import time
 
@@ -11,6 +12,14 @@ from prompt_toolkit.output import DummyOutput
 from rich.console import Console
 
 from freehand import ui
+
+
+def pipe_input():
+    """Keys as a pipe prompt_toolkit can read: the POSIX one where there is a pty, the Windows one elsewhere."""
+    if sys.platform == "win32":
+        from prompt_toolkit.input.win32_pipe import Win32PipeInput
+        return Win32PipeInput.create()
+    return create_pipe_input()
 
 
 def wait_until(cond, timeout=20.0, what="condition"):
@@ -24,7 +33,7 @@ def wait_until(cond, timeout=20.0, what="condition"):
 
 class Driver:
     def __init__(self, session_dir, cwd, width=120):
-        self._pipe = create_pipe_input()
+        self._pipe = pipe_input()
         self.inp = self._pipe.__enter__()
         self.buf = io.StringIO()
         self.app = ui.Interactive(session_dir, cwd, console=Console(file=self.buf, force_terminal=False, width=width),

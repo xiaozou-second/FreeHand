@@ -29,6 +29,7 @@ import math
 import os
 import re
 import socket
+import sys
 import threading
 import time
 import urllib.error
@@ -496,10 +497,24 @@ def _abort_socket(sock: Any) -> None:
     try:
         sock.shutdown(socket.SHUT_RDWR)
     except OSError:
-        try:
-            sock.close()
-        except OSError:
-            pass
+        pass
+    if sys.platform != "win32":
+        return
+    # Windows leaves a pending recv blocked through shutdown(): only closing the handle wakes it, and close() on
+    # the socket object is not enough while the reader still holds a reference: the handle is taken over instead.
+    try:
+        handle = sock.detach()
+    except (OSError, ValueError):
+        return
+    try:
+        socket.socket(fileno=handle).close()
+    except OSError:
+        pass
+
+
+def abort_response(resp: Any) -> None:
+    """Cut a response that is still streaming, through the socket it reads."""
+    _abort_socket(getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None))
 
 
 class _SocketTracker:

@@ -16,13 +16,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterator
 
-try:
-    import fcntl
-except ImportError:
-    fcntl = None  # type: ignore[assignment]
-
 from freehand import modelmetadata
-from freehand.runtime import auth, providers
+from freehand.runtime import auth, host, providers
 from freehand.runtime.agent import DEFAULT_CONFIG, base_model
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
@@ -220,19 +215,17 @@ def _settings_lock() -> Iterator[None]:
     home = auth.home()
     home.mkdir(parents=True, exist_ok=True)
     with open(home / "config.lock", "a+") as f:
-        if fcntl:
-            fcntl.flock(f, fcntl.LOCK_EX)
+        host.lock(f)
         try:
             yield
         finally:
-            if fcntl:
-                fcntl.flock(f, fcntl.LOCK_UN)
+            host.unlock(f)
 
 
 def _atomic_write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
-    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    host.write_text(tmp, json.dumps(data, indent=1, ensure_ascii=False) + "\n")
     os.replace(tmp, path)
 
 
@@ -580,7 +573,8 @@ def create(cwd: Path | None, *, interactive: bool, overrides: dict[str, Any] | N
         cwd.mkdir(parents=True)
     prompt = PROMPT.read_text(encoding="utf-8")
     prompt += DISPLAY_NOTE if web else ""
-    (d / "prompt.md").write_text(prompt + (INTERACTIVE_NOTE if interactive else ""), encoding="utf-8")
+    # LF: the runtime reads the prompt as bytes, so a host's line endings would otherwise reach the model
+    host.write_text(d / "prompt.md", prompt + (INTERACTIVE_NOTE if interactive else ""))
     config = new_config(cwd, interactive=interactive, overrides=overrides)
     # Decided once, when the session starts: a folder the person has not said they trust keeps its AGENTS.md and
     # project skills out of the context, wherever the session was started from.
@@ -589,13 +583,13 @@ def create(cwd: Path | None, *, interactive: bool, overrides: dict[str, Any] | N
     config.setdefault("project_instructions", trust(trusted_in) is True if project else False)
     if not project:
         config.update(workdir=str(cwd), project_instructions=False)
-    (d / "config.json").write_text(json.dumps(config, indent=1) + "\n", encoding="utf-8")
+    host.write_text(d / "config.json", json.dumps(config, indent=1) + "\n")
     info = {"id": sid, "cwd": str(cwd), "project": str(cwd) if project else None,
             "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "interactive": interactive}
     if worktree and project:
         info.update(project=str(worktree["project"]), worktree={k: str(worktree.get(k) or "")
                                                                  for k in ("branch", "base")})
-    (d / "session.json").write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+    host.write_text(d / "session.json", json.dumps(info, indent=1) + "\n")
     return d
 
 
@@ -745,16 +739,13 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
 def trash(d: Path) -> Path:
     """Take a session out of every list by moving it to trash/ under Freehand's home (as the web's delete does):
     not deleted, so a mistake can be undone by moving it back. Refused while a turn runs in it elsewhere."""
-    import fcntl
     # Taken even when no turn has made the lock file yet (a branch that never ran), and held until the folder has
     # moved: a turn starting meanwhile in another Freehand is refused instead of writing into it.
     (d / ".state").mkdir(exist_ok=True)
     with open(d / ".state" / "session.lock", "a+") as f:
-        try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+        if not host.lock(f, blocking=False):
             raise RuntimeError("the model is working in that session in another Freehand; stop it there "
-                               "first") from None
+                               "first")
         return _move_to_trash(d)
 
 
@@ -807,8 +798,8 @@ def auto_title(d: Path) -> str | None:
         h.mkdir()
         cfg.update({"workdir": td, "reasoning_effort": "low", "max_turns": 1, "status_line": False,
                     "progress_updates": False})
-        (h / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
-        (h / "prompt.md").write_text(TITLE_PROMPT, encoding="utf-8")
+        host.write_text(h / "config.json", json.dumps(cfg))
+        host.write_text(h / "prompt.md", TITLE_PROMPT)
         agent = Agent(h)
         agent.log_to_stderr = False
         try:
@@ -980,12 +971,12 @@ def project_files(cwd: Path) -> list[Path]:
 def environment(cwd: Path) -> str:
     system = platform.system()
     os_name = f"macOS {platform.mac_ver()[0]}" if system == "Darwin" else f"{system} {platform.release()}"
-    shell = Path(os.environ.get("SHELL") or "sh").name
-    lines = [f"cwd: {cwd}", f"os: {os_name} ({platform.machine()})", f"shell: {shell} (commands run in bash -lc)",
-             f"date: {time.strftime('%Y-%m-%d')}"]
+    shell = Path(host.find_bash() or os.environ.get("SHELL") or "sh").name
+    lines = [f"cwd: {host.shell_path(cwd)}", f"os: {os_name} ({platform.machine()})",
+             f"shell: {shell} (commands run in bash -lc)", f"date: {time.strftime('%Y-%m-%d')}"]
     root = git_root(cwd)
     if root:
-        lines.append(f"git repository: {root}")
+        lines.append(f"git repository: {host.shell_path(root)}")
     return "\n".join(lines)
 
 

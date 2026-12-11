@@ -27,10 +27,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-try:
-    import fcntl
-except ImportError:  # Windows: refreshes are not serialized across processes
-    fcntl = None  # type: ignore[assignment]
+try:                                    # the sibling module, imported with the runtime copied into a container too
+    from .host import lock, unlock
+except ImportError:                     # run as a script: its own directory holds the siblings
+    from host import lock, unlock  # type: ignore[no-redef]
 
 try:
     from .. import __version__ as _version
@@ -76,7 +76,8 @@ def home() -> Path:
         _PRIVATE_HOMES.add(key)
         with contextlib.suppress(OSError):
             path.mkdir(parents=True, exist_ok=True, mode=0o700)
-            if path.stat().st_mode & 0o077 and path.stat().st_uid == os.getuid():
+            # Windows has no mode bits to widen: every folder made there is already private to the user.
+            if hasattr(os, "getuid") and path.stat().st_mode & 0o077 and path.stat().st_uid == os.getuid():
                 path.chmod(0o700)
     return path
 
@@ -148,7 +149,7 @@ class Store:
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
@@ -208,13 +209,11 @@ class Store:
         """Serialize refreshes across processes: refresh tokens rotate, and a race invalidates one of them."""
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         with open(self.root / "auth.lock", "a") as f:
-            if fcntl:
-                fcntl.flock(f, fcntl.LOCK_EX)
+            lock(f)
             try:
                 yield
             finally:
-                if fcntl:
-                    fcntl.flock(f, fcntl.LOCK_UN)
+                unlock(f)
 
     def access_token(self, force_refresh: bool = False, timeout: float = 60) -> str:
         """A valid access token for the active account, refreshing it when it is near expiry (or when forced)."""

@@ -1647,7 +1647,10 @@ class Interactive:
         threading.Thread(target=work, name="freehand-models", daemon=True).start()
 
     def run(self) -> int:
+        from prompt_toolkit.application import create_app_session
         from prompt_toolkit.patch_stdout import patch_stdout
+        if self.pt_output is None:
+            self.pt_output = tui.default_output()
         if self.log is not None:
             sys.stdout.write("\x1b[?1049h")    # the alternate screen, left once at the end
             sys.stdout.flush()
@@ -1655,29 +1658,31 @@ class Interactive:
         self.refresh_models_later()
         if connections.saved_models(self.agent.cfg) is None:
             warm_models(self.agent.cfg)              # /model and Alt-P then open at once
-        self.prompt = self.make_prompt()
-        self.pt_input, self.pt_output = self.prompt.app.input, self.prompt.app.output
-        self.terminal_theme = TerminalTheme(self.pt_input, self.pt_output, self.terminal_appearance)
-        threading.Thread(target=self.follow_output, name="freehand-follow", daemon=True).start()
-        try:
-            # Replies can arrive between prompts too; cooked mode would echo them into the conversation.
-            with self.pt_input.raw_mode():
-                try:
-                    self.terminal_theme.set_auto(self.theme_setting not in style.PALETTES)
-                    return self.loop(patch_stdout)
-                finally:
-                    self.terminal_theme.close()
-        finally:
-            if self.log is not None:
-                # prompt_toolkit turns line wrapping off while it draws and back on only in a "done" frame, which
-                # hold_screen skips; left off, every long line in the shell afterwards is cut at the edge.
-                sys.stdout.write("\x1b[?1049l\x1b[?7h\x1b[?25h")
-                # the conversation stays in the terminal's scrollback, as other coding agents leave it: on the
-                # alternate screen it went with it, and nothing of the session was left to scroll back to or find
-                for line in self.log.lines[-SCROLLBACK_LINES:]:
-                    sys.stdout.write(tui.MARKS.sub("", line.rsplit("\r", 1)[-1]) + "\x1b[0m\n")
-                sys.stdout.flush()
-                Console(highlight=False).print(Text(self.goodbye(), style="dim"), soft_wrap=True)
+        # The session's output, so that patch_stdout prints through the same one the prompt draws on.
+        with create_app_session(output=self.pt_output):
+            self.prompt = self.make_prompt()
+            self.pt_input, self.pt_output = self.prompt.app.input, self.prompt.app.output
+            self.terminal_theme = TerminalTheme(self.pt_input, self.pt_output, self.terminal_appearance)
+            threading.Thread(target=self.follow_output, name="freehand-follow", daemon=True).start()
+            try:
+                # Replies can arrive between prompts too; cooked mode would echo them into the conversation.
+                with self.pt_input.raw_mode():
+                    try:
+                        self.terminal_theme.set_auto(self.theme_setting not in style.PALETTES)
+                        return self.loop(patch_stdout)
+                    finally:
+                        self.terminal_theme.close()
+            finally:
+                if self.log is not None:
+                    # prompt_toolkit turns line wrapping off while it draws and back on only in a "done" frame, which
+                    # hold_screen skips; left off, every long line in the shell afterwards is cut at the edge.
+                    sys.stdout.write("\x1b[?1049l\x1b[?7h\x1b[?25h")
+                    # the conversation stays in the terminal's scrollback, as other coding agents leave it: on the
+                    # alternate screen it went with it, and nothing of the session was left to scroll back to or find
+                    for line in self.log.lines[-SCROLLBACK_LINES:]:
+                        sys.stdout.write(tui.MARKS.sub("", line.rsplit("\r", 1)[-1]) + "\x1b[0m\n")
+                    sys.stdout.flush()
+                    Console(highlight=False).print(Text(self.goodbye(), style="dim"), soft_wrap=True)
 
     def goodbye(self) -> str:
         """The line left in the terminal: what the session used, and how to come back to it."""

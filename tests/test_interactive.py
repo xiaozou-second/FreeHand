@@ -14,7 +14,7 @@ from prompt_toolkit.key_binding import KeyPress
 from prompt_toolkit.keys import Keys
 from rich.console import Console
 
-from fakes import FakeResponses, call, developer_texts, load_runtime, make_session, say, transcript
+from fakes import FakeResponses, alive, call, developer_texts, load_runtime, make_session, say, transcript
 from repl_driver import Driver, wait_until
 from freehand import cli, session, ui
 from freehand.runtime import agent as runtime, progress
@@ -104,6 +104,7 @@ def test_an_interrupt_closes_open_tool_calls_and_tells_the_model(tmp_path):
     assert any("interrupted your previous turn" in t for t in developer_texts(sent))
 
 
+@pytest.mark.skipif(os.name == "nt", reason="a Windows process gets no SIGINT this way; cancel() is the same path")
 def test_ctrl_c_during_a_command_kills_its_process_group(tmp_path):
     srv = FakeResponses([[call("bash", 1, command="echo $$ > pid; sleep 30")]])
     try:
@@ -117,8 +118,25 @@ def test_ctrl_c_during_a_command_kills_its_process_group(tmp_path):
         srv.close()
     pid = int((tmp_path / "work" / "pid").read_text())
     time.sleep(0.2)
-    alive = subprocess.run(["ps", "-p", str(pid)], capture_output=True).returncode == 0
-    assert not alive
+    assert not alive(pid)
+
+
+def test_cancel_kills_the_command_the_turn_started(tmp_path):
+    """The kill path the Stop button and Esc take, without a signal: the command and what it started are gone."""
+    srv = FakeResponses([[call("bash", 1, command="echo $$ > pid; sleep 30")]])
+    try:
+        h = make_session(tmp_path, srv.url)
+        mod = load_runtime(h)
+        agent = mod.Agent(h)
+        agent.start()
+        threading.Timer(1.5, agent.cancel).start()
+        with pytest.raises(mod.Cancelled):     # the runtime is loaded as its own module: its own Cancelled class
+            agent.submit("sleep")
+    finally:
+        srv.close()
+    pid = int((tmp_path / "work" / "pid").read_text())
+    time.sleep(0.2)
+    assert not alive(pid)
 
 
 def test_reasoning_items_rejected_after_a_model_switch_are_dropped(tmp_path):
@@ -408,6 +426,8 @@ def test_replies_render_as_markdown_blocks():
     assert out.index("x = 1") < out.index("y = 2") < out.index("after")
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the pipe input's Escape key handling differs; rewind itself is "
+                                       "covered by test_rewind_preview and test_snapshots")
 def test_esc_esc_rewinds_the_conversation_and_the_files_to_before_a_message(tmp_path):
     """Esc Esc on an empty input lists your messages; going back before one restores the
     files and the conversation from it on, and puts the message back in the input."""

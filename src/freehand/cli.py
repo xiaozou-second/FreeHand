@@ -15,7 +15,7 @@ from typing import Any
 
 from freehand import __version__
 from freehand.runtime import agent as runtime
-from freehand.runtime import auth, providers
+from freehand.runtime import auth, host, providers
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
 DIST = "freehand-ai"                 # the distribution name; the command and the package are called freehand
@@ -516,10 +516,10 @@ def cmd_check(args: argparse.Namespace) -> int:
         sdir, work = Path(td) / "session", Path(td) / "work"
         sdir.mkdir()
         work.mkdir()
-        (work / "check_token.txt").write_text("ok\n", encoding="utf-8")
+        host.write_text(work / "check_token.txt", "ok\n")
         shutil.copyfile(PROMPT, sdir / "prompt.md")
-        (sdir / "task.md").write_text(sess.context_block(work, project=False) + CHECK_TASK + "\n", encoding="utf-8")
-        (sdir / "config.json").write_text(json.dumps({**run_cfg, "workdir": str(work)}), encoding="utf-8")
+        host.write_text(sdir / "task.md", sess.context_block(work, project=False) + CHECK_TASK + "\n")
+        host.write_text(sdir / "config.json", json.dumps({**run_cfg, "workdir": str(work)}))
         agent = runtime.Agent(sdir)
         agent.log_to_stderr = False
         agent.stream_listener = lambda kind, data: events.update([kind])
@@ -619,8 +619,7 @@ def run_print(task: str, cwd: Path, overrides: dict[str, Any], as_json: bool = F
         # a slash command that is a message (yours, a trusted project's, a skill, /init, /review) is sent as the
         # text it stands for, as the terminal sends it
         task = usercommands.expand(cwd, task.strip(), project=trusted, taken=ui.COMMANDS) or task.strip()
-        (d / "task.md").write_text(session.context_block(cwd, project=trusted)
-                                   + task + "\n", encoding="utf-8")
+        host.write_text(d / "task.md", session.context_block(cwd, project=trusted) + task + "\n")
         rc, summary = ui.run_headless(d, console=console, json_out=json_out)
     if summary:
         # the answer is what stdout is for: `x=$(freehand -p ...)` must not take an error for one
@@ -1031,8 +1030,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     else:
         row(None, "git", "not found (/undo snapshots disabled)")
     # 2. Shell
-    shell_bin = shutil.which("bash") or shutil.which("sh")
-    row(bool(shell_bin), "shell", shell_bin or "neither bash nor sh found on PATH")
+    shell_bin = host.find_bash()
+    row(bool(shell_bin), "shell", shell_bin or "neither bash nor sh found (install Git for Windows, or use WSL2)")
     # 3. Credentials & private file permissions
     cfg = session.new_config(Path.cwd(), interactive=True)
     prob = session.credentials_problem(cfg)
@@ -1041,7 +1040,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     home = auth.home()
     for fname in ("auth.json", "web.json"):
         fp = home / fname
-        if fp.exists():
+        if fp.exists() and os.name == "nt":
+            row(None, fname, "mode bits do not apply on Windows; the folder's ACLs decide")
+        elif fp.exists():
             mode = stat.S_IMODE(fp.stat().st_mode)
             safe = (mode & 0o077) == 0
             row(safe, fname, f"mode {oct(mode)}" + ("" if safe else f" (too open; run `chmod 600 {fp}`)"))
@@ -1192,15 +1193,13 @@ def cmd_update(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     raw = sys.argv[1:] if argv is None else list(argv)
-    if sys.platform == "win32" and not any(a in ("-h", "--help", "--version") for a in raw):
-        print(
-            "Freehand does not run natively on Windows yet (it requires POSIX bash).\n"
-            "Run Freehand inside WSL2 instead:\n"
-            "  1. PowerShell: wsl --install\n"
-            "  2. Inside WSL2: "
-            "curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh",
-            file=sys.stderr,
-        )
+    if host.find_bash() is None and not any(a in ("-h", "--help", "--version") for a in raw):
+        # The model's one tool is a bash command: without a POSIX shell there is nothing to run it in.
+        print("Freehand runs commands with bash, which this host does not have.\n"
+              "On Windows, install Git for Windows (it brings bash) or run Freehand inside WSL2:\n"
+              "  winget install Git.Git\n"
+              "  wsl --install",
+              file=sys.stderr)
         return 2
     parser = argparse.ArgumentParser(prog="freehand", description="An agent harness that leaves the decisions to the model. "
                                      "Run without a command for an interactive session in the current directory.")

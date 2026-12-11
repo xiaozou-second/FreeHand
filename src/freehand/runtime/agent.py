@@ -31,7 +31,6 @@ import os
 import random
 import re
 import shutil
-import signal
 import socket
 import ssl
 import subprocess
@@ -45,12 +44,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-try:
-    import fcntl
-except ImportError:
-    fcntl = None  # type: ignore[assignment]
-
 try:                                   # imported as freehand.runtime.agent
+    from . import host as _host
     from . import auth as _auth
     from . import providers as _providers
     from . import compaction as _compaction
@@ -59,6 +54,7 @@ try:                                   # imported as freehand.runtime.agent
     from . import calltrace as _trace
 except ImportError:                    # run as a script (container mode): its own directory holds the siblings
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import host as _host  # noqa: E402
     import auth as _auth  # noqa: E402
     import providers as _providers  # noqa: E402
     import compaction as _compaction  # noqa: E402
@@ -766,7 +762,7 @@ class Agent:
     # ---- files -------------------------------------------------------------------------------------------------- #
     def log(self, msg: str) -> None:
         line = f"{time.strftime('%H:%M:%S')} {msg}"
-        with open(self.log_dir / "harness.log", "a", encoding="utf-8") as f:
+        with open(self.log_dir / "harness.log", "a", encoding="utf-8", newline="\n") as f:
             f.write(line + "\n")
         if self.log_to_stderr:
             print(line, file=sys.stderr, flush=True)
@@ -800,10 +796,7 @@ class Agent:
             self._cancel.set()
             proc, resp, abort = self._proc, self._resp, self._abort
         if proc is not None:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+            _host.kill_tree(proc)
         if abort is not None:
             try:
                 abort()
@@ -811,7 +804,7 @@ class Agent:
                 pass
         elif resp is not None:
             try:
-                resp.fp.raw._sock.shutdown(socket.SHUT_RDWR)   # unblocks a read that is waiting on the network
+                _providers.abort_response(resp)   # unblocks a read that is waiting on the network
             except Exception:  # noqa: BLE001
                 try:
                     resp.close()
@@ -885,7 +878,7 @@ class Agent:
 
     def journal(self, kind: str, **fields: Any) -> None:
         rec = {"ts": round(now(), 3), "turn": self.meta["turn"], "kind": kind, **fields}
-        with open(self.log_dir / "journal.jsonl", "a", encoding="utf-8") as f:
+        with open(self.log_dir / "journal.jsonl", "a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
     def load_config(self) -> None:
@@ -917,7 +910,7 @@ class Agent:
             p.write_bytes(raw)
         # The prompt names the transcript by its real path, wherever this session lives, and an image in the words of
         # the API whose format transcript.json is in.
-        self.prompt = (raw.decode("utf-8").replace("{transcript_path}", str(self.h / "transcript.json"))
+        self.prompt = (raw.decode("utf-8").replace("{transcript_path}", _host.shell_path(self.h / "transcript.json"))
                        .replace("{image_part}", self.provider.image_part))
         if self.cfg.get("progress_updates") is True:
             self.prompt += _progress.PROMPT
@@ -1511,38 +1504,30 @@ class Agent:
             blocked = self.pre_bash_hook(cmd)
             if blocked:
                 return f"bash: blocked by hook: {blocked}"
+        if _host.find_bash() is None:
+            return ("bash: no POSIX shell on this host; install Git for Windows (which provides bash) or run Freehand "
+                    "inside WSL2; the command was not run")
         t1 = now()
-        shell = shutil.which("bash") or shutil.which("sh") or "bash"
         with open(outfile, "wb") as f:
             f.write(f"$ {cmd}\n".encode())
             f.flush()
-            argv = [shell, "-lc", cmd]
-            p = subprocess.Popen(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
-                                 stdin=subprocess.DEVNULL, start_new_session=True, env=env)
+            p = subprocess.Popen(_host.shell_argv(cmd), cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
+                                 stdin=subprocess.DEVNULL, env=env, **_host.new_group())
             with self._cancel_lock:
                 self._proc = p
                 cancelled = self._cancel.is_set()
             if cancelled:
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except (ProcessLookupError, PermissionError):
-                    pass
+                _host.kill_tree(p)
             killed = False
             try:
                 rc = p.wait(timeout=timeout)
-            except KeyboardInterrupt:          # the person interrupted: the command's own session never sees Ctrl-C
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+            except KeyboardInterrupt:          # the person interrupted: the command is killed, not waited out
+                _host.kill_tree(p)
                 p.wait()
                 raise
             except subprocess.TimeoutExpired:
                 killed = True
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                _host.kill_tree(p)
                 rc = p.wait()
             finally:
                 with self._cancel_lock:
@@ -1574,19 +1559,14 @@ class Agent:
     @contextlib.contextmanager
     def _session_lock(self) -> Iterator[None]:
         """Advisory lock per session directory so two processes (e.g. CLI and Web) cannot corrupt one session."""
-        if fcntl is None:
-            yield
-            return
         self.state_dir.mkdir(parents=True, exist_ok=True)
         with open(self.state_dir / "session.lock", "a+") as f:
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
+            if not _host.lock(f, blocking=False):
                 raise SessionBusy(f"session {self.h.name} is already running in another Freehand process") from None
             try:
                 yield
             finally:
-                fcntl.flock(f, fcntl.LOCK_UN)
+                _host.unlock(f)
 
     # ---- loop ----------------------------------------------------------------------------------------------------------- #
     def status_line(self) -> str:
@@ -1600,7 +1580,7 @@ class Agent:
     def finish(self, status: str, summary: str) -> None:
         self.meta["status"] = status
         self.meta["finish_summary"] = summary
-        (self.log_dir / "result.md").write_text(f"# {status}\n\n{summary}\n", encoding="utf-8")
+        _host.write_text(self.log_dir / "result.md", f"# {status}\n\n{summary}\n")
         self.journal("finish", status=status, summary=summary[:2000])
         self.save_transcript()
         self.save_meta()
@@ -1877,7 +1857,7 @@ def main() -> int:
                 agent.save_meta()
             except Exception:  # noqa: BLE001
                 pass
-        (agent.state_dir / "last_error.txt").write_text(tb, encoding="utf-8")
+        _host.write_text(agent.state_dir / "last_error.txt", tb)
         return 1
 
 

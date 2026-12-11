@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 import freehand
+from freehand.runtime import host
 from fakes import (FakeResponses, call, developer_texts, expected_prompt, load_runtime, make_session, meta, run_runner,
                    say, send_sse, transcript)
 
@@ -127,9 +128,10 @@ def test_prompt_names_the_real_transcript_path(tmp_path):
         srv.close()
     sent = srv.requests[0]["instructions"]
     assert "{transcript_path}" not in sent and "{image_part}" not in sent
-    assert f"Your editable context is stored in {h / 'transcript.json'}." in sent
+    named = host.shell_path(h / "transcript.json")
+    assert f"Your editable context is stored in {named}." in sent
     assert (f"so you can stay more focused and do better work. To view an image, add it as an input_image part to "
-            f"{h / 'transcript.json'}; you will see it on the next turn.") in sent
+            f"{named}; you will see it on the next turn.") in sent
     assert "Tool: bash." in sent and "finish" not in sent
     assert "When the task is done, reply without calling a tool" in sent
     assert [t["name"] for t in srv.requests[0]["tools"]] == ["bash"]

@@ -24,6 +24,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from freehand.runtime import host
+
 TIMEOUT_S = 30
 # Left out of snapshots: a file larger than this (data, media, archives: rarely what a turn edits, and copying them
 # into every session cost seconds before the first model call and hundreds of megabytes per session), and what
@@ -127,13 +129,10 @@ class Snapshots:
                 return
             self.git_dir.mkdir(parents=True, exist_ok=True)
             with open(self.git_dir / "freehand.lock", "a+") as f:
-                flocked = False
                 try:
-                    import fcntl
-                    fcntl.flock(f, fcntl.LOCK_EX)
-                    flocked = True
-                except (ImportError, OSError):   # pragma: no cover  (no flock: the thread lock still holds)
-                    pass
+                    flocked = host.lock(f)
+                except (ImportError, OSError):   # pragma: no cover  (no lock: the thread lock still holds)
+                    flocked = False
                 self._held = 1
                 self._flocked = flocked
                 try:
@@ -177,7 +176,7 @@ class Snapshots:
             return []
 
     def _save(self, entries: list[dict[str, Any]]) -> None:
-        self.index.write_text(json.dumps(entries, indent=1) + "\n", encoding="utf-8")
+        host.write_text(self.index, json.dumps(entries, indent=1) + "\n")
 
     def _commit(self, message: str) -> str:
         with self._locked():
@@ -186,7 +185,7 @@ class Snapshots:
                 (self.git_dir / "info").mkdir(exist_ok=True)
                 with open(self.git_dir / "info" / "exclude", "a", encoding="utf-8") as f:
                     f.write("\n".join(ALWAYS_LEFT_OUT) + "\n")
-                (self.git_dir / "workdir").write_text(str(self.workdir.resolve()) + "\n", encoding="utf-8")
+                host.write_text(self.git_dir / "workdir", str(self.workdir.resolve()) + "\n")
                 self._borrow_objects()
             # A nested repository with no commit yet cannot be a gitlink, and `add -A` fails on it (which turned undo
             # off). It is skipped only until it has a commit, so the restore check still sees it then.
@@ -207,7 +206,7 @@ class Snapshots:
         objects = (self.workdir / common).resolve() / "objects" if common else None
         if objects and objects.is_dir() and objects.resolve() != (self.git_dir / "objects").resolve():
             (self.git_dir / "objects" / "info").mkdir(parents=True, exist_ok=True)
-            (self.git_dir / "objects" / "info" / "alternates").write_text(str(objects) + "\n", encoding="utf-8")
+            host.write_text(self.git_dir / "objects" / "info" / "alternates", str(objects) + "\n")
 
     def _has_commit(self, path: str) -> bool:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}

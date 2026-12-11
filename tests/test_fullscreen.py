@@ -5,7 +5,9 @@ import re
 
 import pytest
 
-from fakes import FakeResponses, say
+pytest.importorskip("fcntl", reason="the full screen is driven through a POSIX pseudo-terminal")
+
+from fakes import FakeResponses, say  # noqa: E402
 from freehand import session
 from pty_driver import Pty, environment
 

@@ -14,6 +14,8 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from freehand.runtime import host
+
 # shutdown() waits for this poll; idle fake servers must not add half a second to each test.
 SERVER_POLL_INTERVAL = 0.02
 
@@ -136,13 +138,27 @@ def make_session(tmp_path: Path, url: str, **config) -> Path:
     return h
 
 
+def alive(pid: int) -> bool:
+    """Whether a process still runs: ps where there is one, tasklist on Windows."""
+    if os.name == "nt":
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, timeout=30)
+        return str(pid) in out.stdout
+    return subprocess.run(["ps", "-p", str(pid)], capture_output=True, timeout=30).returncode == 0
+
+
 def run_runner(h: Path, timeout=120) -> subprocess.CompletedProcess:
-    return subprocess.run(["bash", str(h / "src" / "run.sh")], env={**os.environ, "FREEHAND_SESSION": str(h)},
-                          capture_output=True, text=True, timeout=timeout)
+    """The runner as a host starts it: run.sh where bash and python3 are, else the same module run.sh execs."""
+    env = {**os.environ, "FREEHAND_SESSION": str(h)}
+    if os.name == "nt":
+        return subprocess.run([sys.executable, str(h / "src" / "agent.py")], env=env, cwd=str(h),
+                              capture_output=True, text=True, timeout=timeout)
+    return subprocess.run(["bash", str(h / "src" / "run.sh")], env=env, capture_output=True, text=True,
+                          timeout=timeout)
 
 
 def expected_prompt(h: Path, image_part: str = "an input_image part") -> str:
-    return PROMPT.read_text().replace("{transcript_path}", str(h / "transcript.json")).replace("{image_part}", image_part)
+    return (PROMPT.read_text().replace("{transcript_path}", host.shell_path(h / "transcript.json"))
+            .replace("{image_part}", image_part))
 
 
 def transcript(h: Path):

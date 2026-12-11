@@ -14,9 +14,12 @@ from typing import Any, Iterable
 from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.history import FileHistory
 
+from freehand.runtime import host
 from freehand.runtime.agent import image_part, truncate_middle
 from freehand.session import GIT
 
+# The host this process runs on, as one name the tests can fake: they check what a Linux (WSL) or macOS host does.
+HOST = sys.platform
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache", "dist", "build",
              ".tox", ".next", "target"}
 MAX_FILES = 20000
@@ -30,10 +33,18 @@ IMAGE_RE = re.compile(r"""'([^']+?\.(?:png|jpe?g|gif|webp))'|"([^"]+?\.(?:png|jp
                       r"""((?:[^\s'"\\]|[\u00a0\u202f]|\\.)+\.(?:png|jpe?g|gif|webp))(?=$|[\s,.;:)!?])""", re.I)
 
 
+def expand(raw: str) -> Path:
+    """~ as the person's shell writes it: bash reads HOME, which on Windows is the one Git Bash was started with."""
+    home = os.environ.get("HOME")
+    if raw.startswith("~") and home and raw[1:2] in ("", "/", "\\"):
+        return Path(home) if len(raw) == 1 else Path(home) / raw[2:]
+    return Path(raw).expanduser()
+
+
 def existing(raw: str, cwd: Path) -> Path | None:
     """The file *raw* names, relative to *cwd* unless absolute; a typed or copied screenshot name with a plain space
     before AM/PM also finds the file macOS wrote with a narrow no-break space there, and the other way round."""
-    path = Path(raw).expanduser()
+    path = expand(raw)
     path = path if path.is_absolute() else cwd / path
     if path.is_file():
         return path
@@ -49,10 +60,8 @@ def _image_file(raw: str, cwd: Path, *, shell_escaped: bool) -> Path | None:
     path = existing(raw, cwd)
     if path is not None:
         return path
-    if PureWindowsPath(raw).is_absolute():
-        # Terminal can paste Windows paths into WSL unchanged; wslpath knows the actual drive and UNC mounts.
-        if sys.platform != "linux":
-            return None
+    if PureWindowsPath(raw).is_absolute() and HOST == "linux":
+        # Inside WSL a path pasted from the Windows host is not one of its own; wslpath knows the mount it is on.
         try:
             out = subprocess.run(["wslpath", "-a", "-u", raw], capture_output=True, text=True, timeout=2)
         except (OSError, subprocess.SubprocessError):
@@ -62,9 +71,13 @@ def _image_file(raw: str, cwd: Path, *, shell_escaped: bool) -> Path | None:
             return existing(translated, cwd)
         return None
     if shell_escaped:
-        unescaped = re.sub(r"\\(.)", r"\1", raw)
-        if unescaped != raw:
-            return existing(unescaped, cwd)
+        # A terminal escapes the spaces of a dragged file. Taking every backslash out would also take the drive and
+        # the separators of a Windows path with it, so the plain-space reading is tried apart from the full one.
+        for attempt in (raw.replace("\\ ", " "), re.sub(r"\\(.)", r"\1", raw)):
+            if attempt != raw:
+                path = existing(attempt, cwd)
+                if path is not None:
+                    return path
     return None
 
 
@@ -208,7 +221,7 @@ def clipboard_image() -> bytes | None:
     """The image on the clipboard as PNG bytes, or None. macOS reads it with osascript (PNG, or TIFF converted with
     sips); Linux with wl-paste on Wayland or xclip on X11."""
     try:
-        if sys.platform == "darwin":
+        if HOST == "darwin":
             with tempfile.TemporaryDirectory() as tmp:
                 for cls, name in (("PNGf", "clip.png"), ("TIFF", "clip.tiff")):
                     path = os.path.join(tmp, name)
@@ -255,8 +268,8 @@ def run_shell(command: str, cwd: Path, max_chars: int = 40000,
     """Run the person's own `!command` in their shell environment. Returns (exit code, output, middle-truncated).
     *started* is given the process, so that it can be stopped (the page's Esc); it runs in a group of its own, so
     stopping it stops what it started too. *output* gets the output as it comes, for the screen to show it live."""
-    proc = subprocess.Popen(["bash", "-lc", command], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            stdin=subprocess.DEVNULL, start_new_session=True)
+    proc = subprocess.Popen(host.shell_argv(command), cwd=cwd, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **host.new_group())
     if started:
         started(proc)
     chunks = output if output is not None else []
@@ -282,13 +295,11 @@ def shown_so_far(chunks: list[bytes], limit: int = 200_000) -> str:
 
 
 def stop_shell(proc: Any) -> None:
-    import signal
+    """Stop the person's command and what it started: asked first, then killed."""
+    host.kill_tree(proc, graceful=True)
     try:
-        os.killpg(proc.pid, signal.SIGTERM)
         proc.wait(2)
-    except (OSError, subprocess.TimeoutExpired):
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
+    except subprocess.TimeoutExpired:
+        pass
+    host.kill_tree(proc)
     proc.wait()

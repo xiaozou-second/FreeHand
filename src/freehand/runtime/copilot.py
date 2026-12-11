@@ -6,7 +6,6 @@ import importlib.util
 import json
 import os
 import queue
-import signal
 import subprocess
 import sys
 import threading
@@ -15,8 +14,10 @@ from typing import Any, Callable
 
 try:
     from . import auth
+    from .host import kill_tree
 except ImportError:
     import auth
+    from host import kill_tree  # type: ignore[no-redef]
 
 IDLE_SECONDS = 60
 INSTALL = 'Install Copilot support with Python 3.11+: uv tool install --python 3.12 "freehand-ai[copilot]".'
@@ -48,7 +49,7 @@ def remember(status: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
     try:
-        with temp.open("w", encoding="utf-8") as f:
+        with temp.open("w", encoding="utf-8", newline="\n") as f:
             json.dump(data, f)
         temp.replace(path)
     finally:
@@ -187,10 +188,7 @@ class Bridge:
             return
         try:
             if proc.poll() is None:
-                if os.name == "nt":
-                    proc.kill()
-                else:
-                    os.killpg(proc.pid, signal.SIGKILL)
+                kill_tree(proc)
             proc.wait(timeout=5)
         except (OSError, subprocess.TimeoutExpired):
             pass

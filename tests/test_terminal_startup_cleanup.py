@@ -1,11 +1,11 @@
 """An unsuccessful PTY setup must not consume a pair of file descriptors."""
 from __future__ import annotations
 
-import fcntl
-
 import pytest
 
-from freehand import terminals
+fcntl = pytest.importorskip("fcntl", reason="a pty is set up through fcntl")
+
+from freehand import terminals  # noqa: E402
 
 
 @pytest.mark.parametrize("step", ["blocking", "size"])

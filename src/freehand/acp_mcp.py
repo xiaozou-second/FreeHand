@@ -6,13 +6,10 @@ A separate process group per server lets cancellation stop HTTP requests as well
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
-import os
 import queue
 import re
 import shutil
-import signal
 import socket
 import subprocess
 import sys
@@ -23,6 +20,7 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from freehand import mcp, session
+from freehand.runtime import host
 
 MAX_BYTES = 16 * 1024 * 1024
 MARKER = ".state/acp-mcp.json"
@@ -166,8 +164,7 @@ class Slot:
             proc, self.proc = self.proc, None
             if proc:
                 # Killing the whole group also closes any browser/MCP descendants started by the server.
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(proc.pid, signal.SIGKILL)
+                host.kill_tree(proc)
                 proc.wait()
                 proc.stdin.close()
                 proc.stdout.close()
@@ -224,12 +221,10 @@ class Broker:
         self.directory = directory
         state = directory / ".state"
         state.mkdir(exist_ok=True)
-        self.lease = (state / "acp.lock").open("a")
-        try:
-            fcntl.flock(self.lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        self.lease = (state / "acp.lock").open("a+")
+        if not host.lock(self.lease, blocking=False):
             self.lease.close()
-            raise ValueError("This session is already connected to another ACP client.") from None
+            raise ValueError("This session is already connected to another ACP client.")
         self.closed = threading.Event()
         self.epoch = 0
         self.capacity = threading.BoundedSemaphore(32)

@@ -1,6 +1,7 @@
 """@file completion, image paths in messages, and !command."""
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 
@@ -12,6 +13,8 @@ from freehand import inputs, session
 from repl_driver import Driver, wait_until
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+# A backslash is a name character on POSIX and a path separator on Windows: such a file cannot be made there.
+POSIX_NAMES = pytest.mark.skipif(os.name == "nt", reason="a file name holding a backslash is POSIX-only")
 
 
 def completions(completer, text):
@@ -86,7 +89,7 @@ def wsl_image(tmp_path, monkeypatch):
         calls.append(args[3])
         return subprocess.CompletedProcess(args, 0, str(path) + "\n", "")
 
-    monkeypatch.setattr(inputs.sys, "platform", "linux")
+    monkeypatch.setattr(inputs, "HOST", "linux")
     monkeypatch.setattr(inputs.subprocess, "run", convert)
     return path, calls
 
@@ -152,7 +155,7 @@ def test_unavailable_windows_images_do_not_crash_or_use_a_corrupted_path(tmp_pat
                   "missing": str(tmp_path / "missing.png"), "directory": str(tmp_path)}[failure]
         return subprocess.CompletedProcess(args, 1 if failure == "exit" else 0, output + "\n", "")
 
-    monkeypatch.setattr(inputs.sys, "platform", "linux")
+    monkeypatch.setattr(inputs, "HOST", "linux")
     monkeypatch.setattr(inputs.subprocess, "run", convert)
     assert inputs.find_images(f"look at {raw}?", tmp_path) == ([], [])
     assert inputs.image_path(raw, tmp_path) is None
@@ -165,7 +168,7 @@ def test_non_windows_rooted_paths_do_not_run_wslpath(tmp_path, monkeypatch, raw)
     def unexpected(*args, **kwargs):
         pytest.fail("ordinary paths must not run a converter")
 
-    monkeypatch.setattr(inputs.sys, "platform", "linux")
+    monkeypatch.setattr(inputs, "HOST", "linux")
     monkeypatch.setattr(inputs.subprocess, "run", unexpected)
     assert inputs.find_images(raw, tmp_path) == ([], [])
     assert inputs.image_path(raw, tmp_path) is None
@@ -175,12 +178,13 @@ def test_windows_paths_are_not_converted_outside_linux(tmp_path, monkeypatch):
     def unexpected(*args, **kwargs):
         pytest.fail("WSL conversion must only run on Linux")
 
-    monkeypatch.setattr(inputs.sys, "platform", "darwin")
+    monkeypatch.setattr(inputs, "HOST", "darwin")
     monkeypatch.setattr(inputs.subprocess, "run", unexpected)
     assert inputs.find_images(r"C:\Pictures\shot.png", tmp_path) == ([], [])
     assert inputs.image_path(r"C:\Pictures\shot.png", tmp_path) is None
 
 
+@POSIX_NAMES
 @pytest.mark.parametrize("raw", [r"literal\name.png", r"Screen\ Shot.png", r"C:\Pictures\shot.png"])
 @pytest.mark.parametrize("quote", ["", "'", '"'])
 def test_literal_image_paths_take_priority_over_shell_unescaping(tmp_path, monkeypatch, raw, quote):
@@ -191,7 +195,7 @@ def test_literal_image_paths_take_priority_over_shell_unescaping(tmp_path, monke
     def unexpected(*args, **kwargs):
         pytest.fail("an existing literal filename needs no converter")
 
-    monkeypatch.setattr(inputs.sys, "platform", "linux")
+    monkeypatch.setattr(inputs, "HOST", "linux")
     monkeypatch.setattr(inputs.subprocess, "run", unexpected)
     spelling = quote + raw + quote
     images, problems = inputs.find_images(f"look at {spelling}?", tmp_path)
