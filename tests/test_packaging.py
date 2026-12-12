@@ -141,7 +141,9 @@ def test_install_ps1_installs_from_the_github_source_unless_told_otherwise(tmp_p
     fake = tmp_path / "fake-bin"
     fake.mkdir()
     log = tmp_path / "uv-args"
-    (fake / "uv.cmd").write_text(f'@echo off\r\n>>"{log}" echo %*\r\n')
+    tools = tmp_path / "tool-bin"
+    (fake / "uv.cmd").write_text(f'@echo off\r\n>>"{log}" echo %*\r\n'
+                                 f'if "%1 %2 %3"=="tool dir --bin" echo {tools}\r\n')
     script = Path(__file__).resolve().parents[1] / "install.ps1"
     env = {k: v for k, v in os.environ.items() if k != "FREEHAND_INSTALL_SPEC"}
     env["PATH"] = f"{fake};{env['PATH']}"
@@ -150,11 +152,14 @@ def test_install_ps1_installs_from_the_github_source_unless_told_otherwise(tmp_p
         return subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "ByPass", "-File", str(script)],
                               capture_output=True, text=True, check=True, timeout=120, env={**env, **extra})
 
-    run()
-    assert "tool install --upgrade --python 3.12 git+https://github.com/microsoft/FreeHand" in log.read_text()
+    told = run().stdout
+    installs = [line for line in log.read_text().splitlines() if line.startswith("tool install")]
+    assert installs == ["tool install --upgrade --python 3.12 git+https://github.com/microsoft/FreeHand"]
+    # the command's directory is not on this shell's PATH yet: say how to reach it, as install.sh does
+    assert f"$env:Path = \"{tools};$env:Path\"" in told and "not on this shell's PATH yet" in told
     checkout = tmp_path / "checkout"
     run(FREEHAND_INSTALL_SPEC=str(checkout))
-    assert str(checkout) in log.read_text().splitlines()[-1]
+    assert str(checkout) in log.read_text().splitlines()[2]     # args, then the tool-dir query
 
 
 @pytest.mark.skipif(os.name == "nt", reason="/bin/sh runs the POSIX installer; Windows has install.ps1")

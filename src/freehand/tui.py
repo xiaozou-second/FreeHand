@@ -575,10 +575,14 @@ class LogControl(UIControl):
 
 
 def copy_to_clipboard(text: str, output: Any) -> None:
-    """pbcopy, xclip or wl-copy when there is one; otherwise OSC 52, which asks the terminal itself (also over ssh)."""
+    """pbcopy, xclip or wl-copy when there is one; otherwise OSC 52, which asks the terminal itself (also over ssh).
+    Windows is asked through Win32, which every terminal there honours."""
     import base64
     import shutil
     import subprocess
+    from freehand import clipboard
+    if not os.environ.get("SSH_CONNECTION") and clipboard.copy_text(text):
+        return
     for cmd in (["pbcopy"], ["wl-copy"], ["xclip", "-selection", "clipboard"]):
         if shutil.which(cmd[0]) and not os.environ.get("SSH_CONNECTION"):
             try:

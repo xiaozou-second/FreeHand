@@ -15,6 +15,7 @@ from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.history import FileHistory
 
 from freehand.runtime import host
+from freehand import clipboard
 from freehand.runtime.agent import image_part, truncate_middle
 from freehand.session import GIT
 
@@ -220,8 +221,10 @@ def find_images(text: str, cwd: Path, max_bytes: int = 4_000_000) -> tuple[list[
 
 def clipboard_image() -> bytes | None:
     """The image on the clipboard as PNG bytes, or None. macOS reads it with osascript (PNG, or TIFF converted with
-    sips); Linux with wl-paste on Wayland or xclip on X11."""
+    sips); Linux with wl-paste on Wayland or xclip on X11; Windows through Win32, the bitmap it keeps there."""
     try:
+        if HOST == "win32":
+            return clipboard.image()
         if HOST == "darwin":
             with tempfile.TemporaryDirectory() as tmp:
                 for cls, name in (("PNGf", "clip.png"), ("TIFF", "clip.tiff")):

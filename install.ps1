@@ -25,9 +25,17 @@ if (-not (Have uv)) {
     $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
 }
 
-uv tool install --upgrade --python 3.12 $spec     # says where the command went when that directory is not on PATH
+uv tool install --upgrade --python 3.12 $spec
+
+$bin = (& uv tool dir --bin 2>$null | Out-String).Trim()
+if (-not $bin) { $bin = "$env:USERPROFILE\.local\bin" }
+$onPath = ($env:Path -split ';') -contains $bin
 
 Write-Host ""
 Write-Host "Freehand is installed. Next:"
+if (-not $onPath) {
+    # uv adds its directory to the user PATH, which only new processes read
+    Write-Host "  `$env:Path = `"$bin;`$env:Path`"     # or open a new terminal: $bin is not on this shell's PATH yet"
+}
 Write-Host "  freehand login      # Continue with ChatGPT (or an API key: freehand login openai | anthropic)"
 Write-Host "  cd your\project; freehand"

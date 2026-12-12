@@ -1513,7 +1513,7 @@ class Interactive:
     def paste_image(self) -> str | None:
         data = inputs.clipboard_image()
         if not data:
-            self.flash("No image on the clipboard (Cmd+V pastes text)")
+            self.flash(f"No image on the clipboard ({'Ctrl+V' if os.name == 'nt' else 'Cmd+V'} pastes text)")
             return None
         token = self.add_image(data, "clipboard")
         return token + " " if token else None
