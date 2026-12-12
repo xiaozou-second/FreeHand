@@ -1059,7 +1059,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                if _os.environ.get(k)]
     row(True, "proxy", ", ".join(proxies) if proxies else "none")
     editor = _os.environ.get("VISUAL") or _os.environ.get("EDITOR") or "unset"
-    clip = ("osascript" if sys.platform == "darwin" else shutil.which("wl-paste") or shutil.which("xclip") or "none")
+    clip = ("osascript" if sys.platform == "darwin" else "Win32" if os.name == "nt" else
+            shutil.which("wl-paste") or shutil.which("xclip") or "none")
     row(True, "tools", f"editor={editor}, clipboard={clip}, node={'yes' if shutil.which('node') else 'no'}")
     # 5. Disk usage under ~/.freehand
     sizes = {name: _dir_bytes(home / name) for name in ("sessions", "trace", "snapshots", "trash", "web.log")}
