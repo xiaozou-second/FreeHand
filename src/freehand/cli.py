@@ -923,11 +923,6 @@ def cmd_mcp(args: argparse.Namespace) -> int:
 
 def cmd_acp(args: argparse.Namespace) -> int:
     from freehand import acp
-    if os.name == "nt":
-        # The adapter reads a select()able stdin and binds a unix socket: both are the POSIX host's.
-        print("ACP needs a POSIX host; on Windows, run Freehand in WSL2 and point the editor at that.",
-              file=sys.stderr)
-        return 2
     overrides = {k: v for k, v in (("model", args.session_model), ("reasoning_effort", args.session_effort),
                                   ("provider", args.provider), ("api_base", args.api_base),
                                   ("api_key_env", args.api_key_env)) if v}
@@ -1037,7 +1032,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     # 1. Git (needed for /undo snapshots and @file indexing)
     git_bin = shutil.which("git")
     if git_bin:
-        ver = subprocess.run([git_bin, "--version"], capture_output=True, text=True, timeout=5).stdout.strip()
+        ver = subprocess.run([git_bin, "--version"], capture_output=True, text=True, timeout=5,
+                             stdin=subprocess.DEVNULL).stdout.strip()
         row(True, "git", ver)
     else:
         row(None, "git", "not found (/undo snapshots disabled)")
@@ -1153,7 +1149,7 @@ def cmd_gc(args: argparse.Namespace) -> int:
                     continue
             if not dry and shutil.which("git") and (repo / "HEAD").exists():
                 subprocess.run(["git", f"--git-dir={repo}", "gc", "--auto", "--quiet"],
-                               capture_output=True, timeout=60)
+                               capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
     # 5. Rotated web.log.*
     for old_log in sorted(home.glob("web.log.*")):
         remove(old_log, old_log.name)

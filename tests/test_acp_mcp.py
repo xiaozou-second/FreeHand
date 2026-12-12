@@ -14,7 +14,8 @@ import pytest
 
 from freehand import acp_mcp, mcp, session
 
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="ACP needs a POSIX stdin and a unix socket (WSL2 on Windows)")
+pytestmark = pytest.mark.skipif(not hasattr(__import__("socket"), "AF_UNIX"),
+                                reason="a client's MCP servers are reached through a unix socket")
 
 
 @contextlib.contextmanager

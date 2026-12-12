@@ -47,9 +47,12 @@ def find_codex() -> str | None:
     node = shutil.which("node")
     if node:
         places.insert(0, Path(os.path.realpath(node)).parent)
+    if os.name == "nt" and os.environ.get("APPDATA"):
+        places.insert(0, Path(os.environ["APPDATA"]) / "npm")    # npm's global prefix on Windows
     for place in places:
-        if os.access(place / "codex", os.X_OK):
-            return str(place / "codex")
+        found = shutil.which("codex", path=str(place))           # the .cmd wrapper on Windows
+        if found:
+            return found
     return None
 
 
@@ -58,8 +61,7 @@ def find_npm() -> str | None:
     if found:
         return found
     node = shutil.which("node")
-    beside = Path(os.path.realpath(node)).parent / "npm" if node else None
-    return str(beside) if beside and os.access(beside, os.X_OK) else None
+    return shutil.which("npm", path=str(Path(os.path.realpath(node)).parent)) if node else None
 
 
 def install_codex() -> dict[str, Any]:

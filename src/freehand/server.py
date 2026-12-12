@@ -122,7 +122,9 @@ def linked_file(c: Controller, raw: str) -> Path:
     if raw.startswith(("//", "\\")) or any(ord(ch) < 32 for ch in raw):
         raise ApiError(400, "That is not a local file path.")
     workdir = Path(c.agent.cfg.get("workdir") or c.cwd).expanduser().resolve()
-    roots = {workdir, c.dir.resolve(), Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()}
+    roots = {workdir, c.dir.resolve(), Path(tempfile.gettempdir()).resolve()}
+    if os.name == "posix":                           # the second temporary directory a POSIX host has
+        roots.add(Path("/tmp").resolve())
     try:
         path = Path(raw).expanduser()
         path = (path if path.is_absolute() else workdir / path).resolve()
@@ -695,7 +697,8 @@ class Hub:
         try:
             # -z: without it Git quotes and escapes a name with non-ASCII bytes, a quote, a backslash or a tab
             out = subprocess.run([*session.GIT, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                                 cwd=cwd, capture_output=True, encoding="utf-8", errors="replace", timeout=10)
+                                 cwd=cwd, capture_output=True, encoding="utf-8", errors="replace", timeout=10,
+                                 stdin=subprocess.DEVNULL)
             names = [n for n in out.stdout.split("\0") if n] if out.returncode == 0 else None
         except (OSError, subprocess.TimeoutExpired):
             names = None

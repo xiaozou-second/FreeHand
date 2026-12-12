@@ -101,7 +101,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
         shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -115,7 +115,7 @@ jobs:
           chrome-version: stable
           install-dependencies: true
       - run: uv sync --locked --extra dev --python 3.10
-      - name: Preserve the macOS Chrome application bundle
+      - name: Point the tests at the installed browser
         env:
           CHROME_BINARY: ${{ steps.chrome.outputs.chrome-path }}
         run: uv run --no-sync python .github/scripts/ci.py chrome

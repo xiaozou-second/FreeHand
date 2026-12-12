@@ -14,7 +14,9 @@ import pytest
 from fakes import FakeResponses, call, say
 from freehand import session
 
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="ACP needs a POSIX stdin and a unix socket (WSL2 on Windows)")
+client_mcp = pytest.mark.skipif(not hasattr(__import__("socket"), "AF_UNIX"),
+                                 reason="a client's MCP servers are reached through a unix socket")
+posix_only = pytest.mark.skipif(os.name != "posix", reason="a second Freehand holds the session with flock")
 
 
 class Peer:
@@ -168,20 +170,23 @@ def test_cancel_running_command_and_continue(peers, tmp_path):
         peer.until(lambda m: any(c.get("content", {}).get("text") == "started"
                                  for c in m.get("params", {}).get("update", {}).get("content", [])
                                  if isinstance(c, dict)))
-        pid = int((tmp_path / "command.pid").read_text())
-        os.kill(pid, 0)
+        pid = int((tmp_path / "command.pid").read_text()) if os.name == "posix" else 0
+        if pid:
+            os.kill(pid, 0)                    # the command runs: on Windows its own pid is an MSYS one
         busy = peer.response(peer.prompt(sid, "must not steer"))
         assert "error" in busy
         peer.send("session/cancel", {"sessionId": sid}, notification=True)
         assert peer.response(rid)["result"] == {"stopReason": "cancelled"}
-        with pytest.raises(ProcessLookupError):
-            os.kill(pid, 0)
+        if pid:
+            with pytest.raises(ProcessLookupError):
+                os.kill(pid, 0)
         assert not (tmp_path / "should-not-exist").exists()
         assert peer.response(peer.prompt(sid, "continue"))["result"]["stopReason"] == "end_turn"
     finally:
         srv.close()
 
 
+@client_mcp
 def test_session_mcp_stdio_is_real_private_and_literal(peers, tmp_path, monkeypatch):
     import shlex
     from test_mcp import STDIO_SERVER
@@ -240,6 +245,7 @@ def test_image_and_embedded_context_survive_reload(peers, tmp_path):
         srv.close()
 
 
+@client_mcp
 def test_load_refreshes_only_session_mcp_names(peers, tmp_path):
     srv = FakeResponses([[say("First")], [say("Second")], [say("Third")]])
     configure(srv)
@@ -295,8 +301,9 @@ def test_prompt_rejects_bad_content_and_load_rejects_traversal(peers, tmp_path):
     for bad in ("../elsewhere", "..", "/tmp", "not-found"):
         reply = peer.response(peer.send("session/load", {"sessionId": bad, "cwd": str(tmp_path), "mcpServers": []}))
         assert reply["error"]["code"] == -32602
-    reply = peer.response(peer.send("session/load", {"sessionId": sid, "cwd": "/tmp", "mcpServers": []}))
-    assert reply["error"]["code"] == -32602
+    reply = peer.response(peer.send("session/load", {"sessionId": sid, "cwd": str(tmp_path.parent),
+                                                    "mcpServers": []}))
+    assert reply["error"]["code"] == -32602       # an existing folder, but not this session's
     assert peer.response(peer.prompt(sid, "no credentials"))["error"]["code"] == -32000
 
 
@@ -349,6 +356,7 @@ def test_eof_during_a_command_stops_it(peers, tmp_path):
         srv.close()
 
 
+@client_mcp
 def test_two_prompts_run_concurrently_with_distinct_cwds_and_mcp(peers, tmp_path):
     from test_acp_mcp import http_server
     barrier = threading.Barrier(2)
@@ -450,6 +458,32 @@ def test_a_client_that_does_not_read_stdout_cannot_hold_the_agent_open():
         proc.wait()
 
 
+def test_client_mcp_servers_need_a_unix_socket_and_a_session_without_them_needs_none(tmp_path, monkeypatch):
+    from freehand import acp, acp_mcp
+    out = []
+    server = acp.Server(out.append)
+
+    def ask(rid, method, params):
+        server.receive(json.dumps({"jsonrpc": "2.0", "id": rid, "method": method, "params": params}).encode())
+        deadline = time.monotonic() + 10
+        while not any(m.get("id") == rid for m in out):
+            assert time.monotonic() < deadline, "ACP response did not arrive"
+            time.sleep(.01)
+        return next(m for m in out if m.get("id") == rid)
+
+    try:
+        ask(1, "initialize", {"protocolVersion": 1, "clientCapabilities": {}})
+        monkeypatch.setattr(acp_mcp, "UNIX_SOCKETS", False)
+        spec = {"name": "host", "command": sys.executable, "args": ["-c", "pass"], "env": []}
+        error = ask(2, "session/new", {"cwd": str(tmp_path), "mcpServers": [spec]})["error"]
+        assert error["code"] == -32000 and "POSIX host" in error["message"]
+        sid = ask(3, "session/new", {"cwd": str(tmp_path), "mcpServers": []})["result"]["sessionId"]
+        assert server.sessions[sid].broker is None      # the person's own servers need no broker
+    finally:
+        server.close()
+
+
+@posix_only
 def test_a_prompt_another_process_took_first_is_reported_as_not_sent(tmp_path):
     import fcntl
     from freehand import acp, control
@@ -491,6 +525,20 @@ def test_a_prompt_another_process_took_first_is_reported_as_not_sent(tmp_path):
     finally:
         server.close()
         srv.close()
+
+
+def test_a_child_the_adapter_starts_cannot_read_the_client_stream():
+    code = (
+        "import os, subprocess, sys\n"
+        "from freehand import acp\n"
+        "fd = acp.private_stdin()\n"
+        "print(os.read(fd, 5))\n"
+        "out = subprocess.run([sys.executable, '-c', 'import sys; print(sys.stdin.read(5), end=\"\")'],\n"
+        "                     capture_output=True, text=True)\n"
+        "print(repr(out.stdout))\n")
+    done = subprocess.run([sys.executable, "-c", code], input="hello", capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == ["b'hello'", "''"]   # the adapter reads the client; its children get null
 
 
 def test_a_sender_waiting_for_room_is_released_when_the_client_stops_reading(monkeypatch):

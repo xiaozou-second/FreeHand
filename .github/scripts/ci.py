@@ -119,7 +119,10 @@ def main():
         shards, command = parse_parallel_args(sys.argv[2:])
         return run_parallel(shards, command)
     if sys.argv[1:] == ['chrome']:
-        binary = prepare_chrome(os.environ['CHROME_BINARY'], os.environ['RUNNER_OS'], os.environ['RUNNER_TEMP'])
+        platform = os.environ['RUNNER_OS']
+        binary = Path(os.environ['CHROME_BINARY']).resolve(strict=True)
+        if platform == 'macOS':                       # the bundle has to be a real .app for the renderer
+            binary = prepare_chrome(binary, platform, os.environ['RUNNER_TEMP'])
         with open(os.environ['GITHUB_ENV'], 'a') as output:
             output.write(f'FREEHAND_CHROME={binary}\n')
         print(f'Test browser: {binary}')

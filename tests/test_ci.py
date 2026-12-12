@@ -345,3 +345,18 @@ def test_chrome_entrypoint_exports_prepared_path_before_browser_health_check(tmp
     workflow = (ROOT / '.github/workflows/ci.yml').read_text()
     assert workflow.index('ci.py chrome') < workflow.index('-k browser_connects') < workflow.index('--suite=browser')
     assert 'FREEHAND_CHROME: ${{ steps.chrome.outputs.chrome-path }}' not in workflow
+
+
+@pytest.mark.parametrize('platform', ['Linux', 'Windows'])
+def test_chrome_entrypoint_exports_the_browser_where_the_runner_kept_it(tmp_path, monkeypatch, platform):
+    binary = chrome_bundle(tmp_path, 'chrome-linux')
+    output = tmp_path / 'env'
+    monkeypatch.setenv('CHROME_BINARY', str(binary))
+    monkeypatch.setenv('RUNNER_OS', platform)
+    monkeypatch.setenv('RUNNER_TEMP', str(tmp_path / 'runner'))
+    monkeypatch.setenv('GITHUB_ENV', str(output))
+    result = subprocess.run([sys.executable, str(ROOT / '.github/scripts/ci.py'), 'chrome'],
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert output.read_text() == f'FREEHAND_CHROME={binary.resolve()}\n'      # as it is: only macOS needs the bundle
+    assert not (tmp_path / 'runner').exists()

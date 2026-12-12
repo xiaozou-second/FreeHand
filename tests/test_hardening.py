@@ -20,6 +20,7 @@ import pytest
 from fakes import FakeResponses, call, make_session, say, transcript
 from freehand import cli, hooks, mcp, server, session, stats
 from freehand.runtime import agent as runtime
+from freehand.runtime import host
 from freehand.runtime import shellenv, wsclient
 from freehand.snapshots import Snapshots
 
@@ -63,6 +64,21 @@ def test_undecided_folder_does_not_load_agents_md_or_project_skills(tmp_path, mo
 
 
 # ---- 2. Hooks ------------------------------------------------------------------------------------------------------ #
+def hook_command(*parts) -> str:
+    """A hook command a POSIX shell reads: on Windows a path needs / and quoting, as the model's commands do."""
+    return " ".join(shlex.quote(host.shell_path(str(part))) for part in parts)
+
+
+def test_a_hook_is_read_by_a_posix_shell_whatever_the_host(tmp_path, monkeypatch):
+    """The documented hooks are shell one-liners; Windows runs them in the bash the model's commands need anyway."""
+    out = tmp_path / "answer.txt"
+    monkeypatch.setattr(hooks, "configured",
+                        lambda event: [{"command": f"echo $((6*7)) > {shlex.quote(host.shell_path(out))}",
+                                        "timeout_s": 10.0}])
+    assert hooks.run_event("pre_bash", {"command": "true"}, blocking=True) is None
+    assert out.read_text().strip() == "42"
+
+
 def test_pre_and_post_bash_hooks_block_and_record(tmp_path):
     log_file = tmp_path / "hook.log"
     pre_script = tmp_path / "pre.py"
@@ -78,8 +94,8 @@ def test_pre_and_post_bash_hooks_block_and_record(tmp_path):
         f"import json, sys\nopen({str(log_file)!r}, 'a').write(sys.stdin.read())\n"
     )
     session.save_setting("hooks", {
-        "pre_bash": [f"{sys.executable} {pre_script}"],
-        "post_bash": [f"{sys.executable} {post_script}"],
+        "pre_bash": [hook_command(sys.executable, pre_script)],
+        "post_bash": [hook_command(sys.executable, post_script)],
     })
     srv = FakeResponses([
         [call("bash", 1, command="echo forbidden")],
@@ -100,7 +116,7 @@ def test_pre_and_post_bash_hooks_block_and_record(tmp_path):
     assert any(r["event"] == "post_bash" and r["command"] == "echo allowed" for r in records)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="background processes behave differently under cmd.exe")
+@pytest.mark.skipif(os.name == "nt", reason="a background job reports an MSYS pid, not a Windows one")
 def test_a_pre_bash_hook_that_starts_a_background_process_returns_at_once(tmp_path, monkeypatch):
     pid_file = tmp_path / "hook.pid"
     monkeypatch.setattr(hooks, "configured",
@@ -118,7 +134,7 @@ def test_a_pre_bash_hook_that_starts_a_background_process_returns_at_once(tmp_pa
                 pass
 
 
-@pytest.mark.skipif(os.name == "nt", reason="background processes behave differently under cmd.exe")
+@pytest.mark.skipif(os.name == "nt", reason="a background job reports an MSYS pid, not a Windows one")
 def test_an_observational_hook_that_starts_a_background_process_returns_at_once(tmp_path, monkeypatch):
     pid_file = tmp_path / "hook.pid"
     monkeypatch.setattr(hooks, "configured",
@@ -140,7 +156,7 @@ def test_a_blocking_hook_reason_comes_from_stdout_when_stderr_is_silent(tmp_path
     script = tmp_path / "refuse.py"
     script.write_text("import sys\nprint('refused on stdout')\nsys.exit(1)\n")
     monkeypatch.setattr(hooks, "configured",
-                        lambda event: [{"command": f"{sys.executable} {script}", "timeout_s": 5.0}])
+                        lambda event: [{"command": hook_command(sys.executable, script), "timeout_s": 5.0}])
     assert hooks.run_event("pre_bash", {"command": "echo hi"}, blocking=True) == "refused on stdout"
 
 

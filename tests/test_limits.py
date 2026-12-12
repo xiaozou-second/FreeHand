@@ -1,6 +1,7 @@
 """Plan limits: the Codex app server is a scripted stand-in; nothing here reaches a real service."""
 import json
 import os
+import shutil
 import stat
 import sys
 
@@ -41,6 +42,20 @@ def codex(tmp_path, monkeypatch):
     limits._cache.clear()
     yield install
     limits._cache.clear()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="npm installs a .cmd wrapper beside node on Windows")
+def test_codex_is_found_where_npm_installs_it_on_windows(tmp_path, monkeypatch):
+    npm = tmp_path / "npm"
+    npm.mkdir()
+    (npm / "codex.cmd").write_text("@echo off\r\n")
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    real = shutil.which
+    monkeypatch.setattr(limits.shutil, "which",
+                        lambda name, path=None: real(name, path=path) if path is not None
+                        else None if name == "codex" else real(name, path=path))
+    found = limits.find_codex()
+    assert found and os.path.normcase(found) == os.path.normcase(str(npm / "codex.cmd"))
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the stand-in is a script with a shebang line")

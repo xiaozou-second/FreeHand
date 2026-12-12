@@ -8,7 +8,6 @@ import json
 import os
 import queue
 import re
-import select
 import signal
 import sys
 import threading
@@ -84,7 +83,7 @@ def content(blocks: Any) -> tuple[str, list[tuple[str, bytes]]]:
 
 
 class Conversation:
-    def __init__(self, ctl: control.Controller, broker: acp_mcp.Broker, write: Callable[[dict], None]):
+    def __init__(self, ctl: control.Controller, broker: acp_mcp.Broker | None, write: Callable[[dict], None]):
         self.ctl, self.broker, self.write = ctl, broker, write
         self.lock = threading.RLock()
         self.active = False
@@ -196,7 +195,8 @@ class Conversation:
             self.cancel_done.clear()
         try:
             self.ctl.interrupt()
-            self.broker.cancel()
+            if self.broker:
+                self.broker.cancel()
         finally:
             self.cancel_done.set()
 
@@ -223,7 +223,8 @@ class Conversation:
             self.ctl.tail.set()
         if self.finished:
             self.finished.join(10)
-        self.broker.close()
+        if self.broker:
+            self.broker.close()
         self.ctl.listeners.remove(self.event)
 
 
@@ -319,6 +320,9 @@ class Server:
             raise RpcError(-32602, "cwd must be an existing absolute directory.")
         cwd = cwd.resolve()
         specs = acp_mcp.validate(params.get("mcpServers"), cwd)
+        if specs and not acp_mcp.UNIX_SOCKETS:
+            raise RpcError(-32000, "MCP servers supplied by an ACP client need a POSIX host. Freehand here still "
+                                   "reaches the servers in your own config.json.")
         if load:
             sid = string(params, "sessionId")
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", sid):
@@ -337,7 +341,7 @@ class Server:
                 del self.sessions[sid]
         else:
             directory = session.create(cwd, interactive=True, overrides=self.overrides)
-        broker = acp_mcp.Broker(directory, specs)
+        broker = acp_mcp.Broker(directory, specs) if specs else None
         try:
             ctl = control.Controller(directory, cwd)
             if ctl.locked_elsewhere():
@@ -359,7 +363,8 @@ class Server:
             if "ctl" in locals():
                 ctl.closed = True
                 ctl.suggestions.cancel()
-            broker.close()
+            if broker:
+                broker.close()
             raise
         return {} if load else {"sessionId": directory.name}
 
@@ -368,6 +373,42 @@ class Server:
             conv.cancel()
         for conv in self.sessions.values():
             conv.close()
+
+
+def private_stdin() -> int:
+    """The client's stream on a descriptor of its own, with fd 0 left as the null device. A child process Freehand
+    starts (git, a hook, an MCP server) would otherwise inherit the client's stream: it can consume the messages,
+    and on Windows it blocks reading them."""
+    fd = os.dup(0)
+    null = os.open(os.devnull, os.O_RDONLY)
+    try:
+        os.dup2(null, 0)
+    finally:
+        os.close(null)
+    return fd
+
+
+class Stdin:
+    """The client's messages, read in a thread of its own: a Windows pipe cannot be waited on with select()."""
+    END = object()
+
+    def __init__(self, fd: int) -> None:
+        self.fd = fd
+        self.queue: queue.Queue[Any] = queue.Queue(maxsize=64)
+        self.thread = threading.Thread(target=self.read, name="freehand-acp-stdin", daemon=True)
+        self.thread.start()
+
+    def read(self) -> None:
+        try:
+            while True:
+                chunk = os.read(self.fd, 65536)
+                if not chunk:
+                    break
+                self.queue.put(chunk)
+        except (OSError, ValueError):
+            pass
+        finally:
+            self.queue.put(self.END)             # however reading ended, the loop that takes from here stops
 
 
 class Stdio:
@@ -409,11 +450,10 @@ class Stdio:
                     if time.monotonic() > deadline:
                         self.stopped.set()
                         break
-                    if select.select([], [fd], [], .1)[1]:
-                        try:
-                            data = data[os.write(fd, data):]
-                        except BlockingIOError:
-                            continue
+                    try:
+                        data = data[os.write(fd, data):]
+                    except BlockingIOError:
+                        time.sleep(.02)          # a Windows pipe cannot be waited on with select()
         except OSError:
             pass
         finally:
@@ -423,6 +463,7 @@ class Stdio:
 def run(overrides: dict[str, Any] | None = None) -> int:
     wire = Stdio()
     server = Server(wire.send, overrides)
+    source = Stdin(private_stdin())
     buffer = b""
     previous = signal.getsignal(signal.SIGTERM)
 
@@ -431,12 +472,12 @@ def run(overrides: dict[str, Any] | None = None) -> int:
 
     signal.signal(signal.SIGTERM, stop)
     try:
-        fd = sys.stdin.fileno()
         while not wire.stopped.is_set():
-            if not select.select([fd], [], [], .1)[0]:
+            try:
+                chunk = source.queue.get(timeout=.1)
+            except queue.Empty:
                 continue
-            chunk = os.read(fd, 65536)
-            if not chunk:
+            if chunk is source.END:
                 break
             buffer += chunk
             while b"\n" in buffer:

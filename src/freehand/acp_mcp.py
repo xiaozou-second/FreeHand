@@ -23,6 +23,8 @@ from freehand import mcp, session
 from freehand.runtime import host
 
 MAX_BYTES = 16 * 1024 * 1024
+# A client's MCP servers are reached from bash through a unix socket; Python exposes AF_UNIX on POSIX only.
+UNIX_SOCKETS = hasattr(socket, "AF_UNIX")
 MARKER = ".state/acp-mcp.json"
 
 
@@ -233,7 +235,9 @@ class Broker:
         self.sock: socket.socket | None = None
         try:
             old = binding(directory, reconnect=True) or {}
-            self.root = Path(tempfile.mkdtemp(prefix="freehand-acp-", dir="/tmp"))
+            # /tmp keeps the socket path short enough for sun_path; elsewhere the host's own temporary directory
+            self.root = Path(tempfile.mkdtemp(prefix="freehand-acp-",
+                                               dir="/tmp" if Path("/tmp").is_dir() else None))
             self.path = self.root / "mcp.sock"
             self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             self.sock.bind(str(self.path))

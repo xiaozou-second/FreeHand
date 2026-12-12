@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from freehand import session
+from freehand.runtime import host
 
 EVENTS = ("on_session_start", "pre_bash", "post_bash", "post_turn")
 DEFAULT_TIMEOUT_S = 15.0
@@ -79,8 +80,14 @@ def run_event(event: str, payload: dict[str, Any], cwd: Path | None = None, *, b
                     tempfile.TemporaryFile() as stderr:
                 stdin.write(body)
                 stdin.seek(0)
+                # A hook is written for a POSIX shell, like the model's commands: Windows runs it in the bash it
+                # already needs, since cmd.exe reads neither ~ nor a .sh pipeline.
+                argv: Any = spec["command"]
+                shell = True
+                if host.WINDOWS:
+                    argv, shell = host.shell_argv(spec["command"]), False
                 done = subprocess.run(
-                    spec["command"], shell=True, stdin=stdin, stdout=stdout, stderr=stderr,
+                    argv, shell=shell, stdin=stdin, stdout=stdout, stderr=stderr,
                     timeout=spec["timeout_s"], cwd=str(cwd) if cwd and cwd.is_dir() else None,
                 )
                 reason = _hook_reason(stderr, stdout) if blocking and done.returncode != 0 else ""
