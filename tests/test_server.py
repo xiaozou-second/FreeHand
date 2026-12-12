@@ -81,6 +81,23 @@ def project(tmp_path):
     c.close()
 
 
+def test_a_connection_the_page_dropped_is_not_logged_as_a_fault(tmp_path, client, capsys):
+    def dropped(kind):
+        try:
+            raise kind(10054, "An existing connection was forcibly closed by the remote host")
+        except kind:
+            client.httpd.handle_error(None, ("127.0.0.1", 50000))
+
+    dropped(ConnectionResetError)                       # Windows: a reload, a cancelled stream, a closed preview
+    dropped(BrokenPipeError)                            # POSIX: the same, on a socket that is already gone
+    assert capsys.readouterr().err == ""
+    try:                                                # anything else is still a fault worth a traceback
+        raise RuntimeError("something really broke")
+    except RuntimeError:
+        client.httpd.handle_error(None, ("127.0.0.1", 50000))
+    assert "something really broke" in capsys.readouterr().err
+
+
 def test_a_session_started_in_the_web_interface_is_told_how_to_show_images(tmp_path, client):
     srv = FakeResponses([])
     try:
@@ -359,7 +376,9 @@ def test_the_web_command_prints_its_address_as_json_and_stops_on_an_interrupt(tm
     import subprocess
     import sys
     proc = subprocess.Popen([sys.executable, "-m", "freehand", "web", "--json"], cwd=tmp_path, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, env={**os.environ})
+                            stderr=subprocess.PIPE, text=True, env={**os.environ},
+                            # Windows reaches another process only through a console event, sent to its group
+                            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}))
     try:
         started = json.loads(proc.stdout.readline())
         assert started["url"].startswith("http://127.0.0.1:") and "?token=" in started["url"]
@@ -376,7 +395,7 @@ def test_the_web_command_prints_its_address_as_json_and_stops_on_an_interrupt(tm
                                          headers={"Authorization": f"Bearer {token}"})
         with urllib.request.urlopen(request, timeout=20) as resp:
             assert json.loads(resp.read())["cwd"] == str(tmp_path.resolve())
-        proc.send_signal(signal.SIGINT)
+        proc.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
         assert proc.wait(20) == 0
     finally:
         if proc.poll() is None:
@@ -729,6 +748,24 @@ def test_the_sidebar_lists_projects_with_their_sessions_and_one_is_added_and_tak
     assert there in [path for path, _ in listed()]
 
 
+def test_a_windows_path_shows_the_files_own_name():
+    """The browser names a file for its tab, its preview and the folder steps, whatever host named the path."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    app = (Path(server.__file__).parent / "web" / "app.js").read_text(encoding="utf-8")
+    start = app.index("const baseName")
+    function = app[start:app.index("\n", app.index(".filter(Boolean).pop()", start))]
+    cases = ["/home/me/report.md", "C:\\Users\\me\\report.md", "C:/Users/me/report.md",
+             "\\\\host\\share\\report.md", "/home/me/we\\ird.md"]
+    script = function + f"\nconsole.log(JSON.stringify({json.dumps(cases)}.map(baseName)));"
+    out = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True).stdout
+    # a backslash is part of a name on a POSIX host, where only a path that is absolute the Windows way is split
+    assert json.loads(out) == ["report.md", "report.md", "report.md", "report.md", "we\\ird.md"]
+
+
 def test_shift_enter_in_a_list_starts_the_next_item(tmp_path):
     """The composer's list continuation, run as it ships (node is not a dependency; skipped without it)."""
     import shutil
@@ -742,7 +779,9 @@ def test_shift_enter_in_a_list_starts_the_next_item(tmp_path):
              ("plain text", None), ("1. ab", 4), ("1. ab", 1)]
     script = fn + "\nconst cases = " + json.dumps(cases) + ";\nconsole.log(JSON.stringify(cases.map(([t, at]) => " \
         "continueList(t, at === null ? t.length : at))));"
-    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    # node reads the script from stdin: Windows caps a command line at 32 KB
+    out = json.loads(subprocess.run(["node", "-"], input=script, capture_output=True, text=True,
+                                    check=True).stdout)
     assert out == [{"text": "1. buy milk\n2. ", "at": 15},
                    {"text": "note\n  9) nine\n  10) ", "at": 21},
                    {"text": "1. a\n", "at": 5},                       # an empty item ends the list
@@ -922,7 +961,7 @@ def test_markdown_shows_a_local_image_and_leaves_one_on_the_web_a_link(tmp_path)
         pytest.skip("node is not installed")
     md = (P(server.__file__).parent / "web" / "md.js").read_text(encoding="utf-8")
     script = md + "\nconsole.log(markdown('Here: ![the chart](out/chart.png) and ![x](https://example.com/a.png)'));"
-    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True).stdout
     assert '<img class="md-img" alt="the chart" data-path="out/chart.png">' in out
     # the picture on the web is not fetched; the link carries only its site's icon
     web = out.split(" and ")[1]

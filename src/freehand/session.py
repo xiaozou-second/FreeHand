@@ -746,7 +746,11 @@ def trash(d: Path) -> Path:
         if not host.lock(f, blocking=False):
             raise RuntimeError("the model is working in that session in another Freehand; stop it there "
                                "first")
-        return _move_to_trash(d)
+        if os.name != "nt":
+            return _move_to_trash(d)
+    # Windows refuses to move a folder that holds an open file: the lock has done its check, and the folder goes on
+    # its own. A turn starting in the moment between them writes into a folder that is already gone.
+    return _move_to_trash(d)
 
 
 def _move_to_trash(d: Path) -> Path:

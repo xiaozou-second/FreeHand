@@ -9,6 +9,10 @@
   const prefs = recall("freehand.appearance", { language: "en", font: "system", size: 14, density: "comfortable" });
   // The active language may change after the startup preferences were loaded.
   const tr = (en, zh) => document.documentElement.lang === "zh-CN" ? zh || en : en;
+  // The model runs bash: a Windows path reaches it with /, where a POSIX file name may hold a backslash.
+  const shellPath = (path) => /^(?:[a-z]:[\\/]|\\\\)/i.test(path) ? path.replaceAll("\\", "/") : path;
+  // The files here came from the server, so both hosts' separators are the same path for a filter or a crumb.
+  const slashes = (path) => path.replaceAll("\\", "/");
   const label = (key) => { const s = sections.find((s) => s[0] === key); return tr(s[1], s[2]); };
   const defaultKeys = { new: "Mod+N", switcher: "Mod+K", settings: "Mod+,", sidebar: "Mod+B",
     files: "Alt+1", git: "Alt+2", terminal: "Mod+J", tasks: "Alt+4", health: "Alt+5", panel: "Mod+Alt+B" };
@@ -205,7 +209,7 @@
         "Describe the change you want. It will be added to your draft, not sent automatically.",
         "描述需要修改的内容。反馈会加入草稿，不会自动发送给模型。"));
       if (!note) return;
-      const reference = `${path}${lines ? ":" + lines : ""}`;
+      const reference = `${shellPath(path)}${lines ? ":" + lines : ""}`;
       putInInput(`Review: ${reference}\n${quote ? "```\n" + quote + "\n```\n" : ""}${note}`);
       keepDraft(); saveDrafts(); input.focus();
       toast(tr("Feedback added to draft", "反馈已加入草稿"));
@@ -215,7 +219,7 @@
     await post("editor", { path, line, editor: recall("freehand.editor", "code") }, sid);
   }
   async function saveAs(path, sid) {
-    const name = path.split("/").pop();
+    const name = baseName(path);
     const destination = desktop?.saveAs ? await desktop.saveAs(name) : await askText("Save a copy",
       "Absolute destination path, including the new name. Existing files are never overwritten.");
     if (destination) { await post("save-as", { path, destination }, sid); toast("Copy saved"); }
@@ -556,15 +560,16 @@
         items = data.items;
         if (mode === "changed") {
           const changes = await api(`/api/sessions/${sid}/changes`);
-          const paths = new Set(changes.files.map((f) => data.root + "/" + f.path));
-          items = items.filter((f) => f.directory || paths.has(f.path));
+          const paths = new Set(changes.files.map((f) => slashes(`${data.root}/${f.path}`)));
+          items = items.filter((f) => f.directory || paths.has(slashes(f.path)));
         }
         // the folder as the steps from the top one, each a way back up
         const steps = [];
-        const inside = folder.startsWith(data.root) ? folder.slice(data.root.length).split("/").filter(Boolean) : [];
+        const whole = slashes(folder), base = slashes(data.root);
+        const inside = whole.startsWith(base) ? whole.slice(base.length).split("/").filter(Boolean) : [];
         const top = root === "session" ? tr("Conversation data", "会话数据") : baseName(data.root) || data.root;
         [top, ...inside].forEach((name, i) => {
-          const target = [data.root, ...inside.slice(0, i)].join("/");
+          const target = [base, ...inside.slice(0, i)].join("/");
           if (i) steps.push(el("span", "crumb-sep", "/"));
           const step = button(name, () => { folder = target; return load(); }, "crumb");
           step.title = target;

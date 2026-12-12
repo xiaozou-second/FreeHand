@@ -1,4 +1,6 @@
 """A broken browser should fail before an entire shard, without leaving child processes behind."""
+import os
+import shutil
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -43,3 +45,16 @@ def test_initialization_failures_close_browser_and_remove_profile(tmp_path, monk
     if failed != 'connect':
         ws.close.assert_called_once()
     assert not profile.exists() and page not in e2e.CDPPage.live
+
+
+@pytest.mark.skipif(os.name != "nt", reason="this is where a Windows installation puts Chrome")
+def test_chrome_is_found_in_the_windows_install_folder(tmp_path, monkeypatch):
+    chrome = tmp_path / "Google" / "Chrome" / "Application" / "chrome.exe"
+    chrome.parent.mkdir(parents=True)
+    chrome.write_bytes(b"")
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.delenv("FREEHAND_CHROME", raising=False)
+    monkeypatch.setenv("ProgramFiles", str(tmp_path))
+    monkeypatch.delenv("ProgramFiles(x86)", raising=False)
+    monkeypatch.delenv("LocalAppData", raising=False)
+    assert e2e._find_chrome() == str(chrome)

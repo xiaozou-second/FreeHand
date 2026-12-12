@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import test_web_e2e as e2e
 import test_workbench as wb
@@ -324,12 +325,13 @@ def test_workspace_menu_retains_git_editor_scripts_and_panels(client, chrome_pag
                      "inputs[0].dispatchEvent(new Event('input')); inputs[1].dispatchEvent(new Event('input')); "
                      "document.querySelector('dialog.scripts .primary').click()})()")
     chrome_page.wait_for("!dialog.open && $('toasts').textContent.includes('Scripts saved')")
-    chrome_page.eval("freehandPanels.refresh({pr:false})")
-    workspace_menu(chrome_page)
-    menu_item(chrome_page, "Project scripts…")
-    menu_item(chrome_page, "Quick check")
-    chrome_page.wait_for("document.querySelector('.terminal-screen').textContent.includes('layout-script-ok')")
-    chrome_page.eval("freehandPanels.terminal.hide()")
+    if os.name == "posix":                       # a project script runs in an integrated terminal, which needs a pty
+        chrome_page.eval("freehandPanels.refresh({pr:false})")
+        workspace_menu(chrome_page)
+        menu_item(chrome_page, "Project scripts…")
+        menu_item(chrome_page, "Quick check")
+        chrome_page.wait_for("document.querySelector('.terminal-screen').textContent.includes('layout-script-ok')")
+        chrome_page.eval("freehandPanels.terminal.hide()")
     # The same overview stays usable in narrow windows.
     chrome_page.set_viewport(390, 844)
     workspace_menu(chrome_page)

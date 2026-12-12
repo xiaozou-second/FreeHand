@@ -52,14 +52,21 @@ Codex、Claude Code、Gemini CLI、OpenCode、Pi、DeepSeek Harness と比較し
 
 ## インストール
 
-対応プラットフォームは **macOS と Linux** です。CLI と Web インターフェイスは WSL2 上の
-Linux でも動作します。**Windows へのネイティブ対応は近日予定です**。デスクトップ版のビルド対象は macOS（Apple Silicon と
+対応プラットフォームは **macOS・Linux・Windows** です。CLI と Web インターフェイスは WSL2 上の
+Linux でも動作します。Windows ではモデルのコマンドを bash で実行するため、Git for Windows（bash 同梱）が必要です。
+下のインストーラーは無い場合に導入します。デスクトップ版のビルド対象は macOS（Apple Silicon と
 Intel）と Linux（x64）です。ビルドの詳細は [desktop/README.md](desktop/README.md) を参照してください。
 
 macOS または Linux の場合：
 
 ```bash
 curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh
+```
+
+Windows の場合（PowerShell）：
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/microsoft/FreeHand/main/install.ps1 | iex"
 ```
 
 または [PyPI](https://pypi.org/project/freehand-ai/) から直接インストール（Python 3.10+）：

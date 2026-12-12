@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from freehand import session
-from freehand.runtime import auth
+from freehand.runtime import auth, host
 
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 BUILTIN = {
@@ -77,7 +77,9 @@ def expand(cwd: Path, text: str, project: bool = True, taken: Any = ()) -> str |
     if command["kind"] == "builtin":
         body = BUILTIN[name][1]
     elif command["kind"] == "skill":
-        body = f"Use the `{name}` skill: read {command['path']} first and follow it.\n\n$ARGUMENTS"
+        # the model reads that path with bash, which wants the path the way the shell writes it
+        body = (f"Use the `{name}` skill: read {host.shell_path(command['path'])} first and follow it.\n\n"
+                "$ARGUMENTS")
     else:
         try:
             body = _without_front_matter(Path(command["path"]).read_text(encoding="utf-8", errors="replace"))

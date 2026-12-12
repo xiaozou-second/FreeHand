@@ -111,7 +111,7 @@ class FileIndex:
         found: list[str] = []
         for dirpath, dirnames, filenames in os.walk(self.root):
             dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")]
-            rel = os.path.relpath(dirpath, self.root)
+            rel = os.path.relpath(dirpath, self.root).replace(os.sep, "/")   # @ completion writes paths with /
             found += [p for p in (f if rel == "." else f"{rel}/{f}" for f in filenames) if not GENERATED.search(p)]
             if len(found) >= MAX_FILES:
                 break
@@ -159,7 +159,7 @@ class ProjectHistory(FileHistory):
         if os.path.exists(self.filename):
             with open(self.filename, "rb") as f:
                 for raw in f:
-                    line = raw.decode("utf-8", errors="replace")
+                    line = raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
                     if line.startswith("+"):
                         lines.append(line[1:])
                         continue

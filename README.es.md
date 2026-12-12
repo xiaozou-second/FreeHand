@@ -56,14 +56,21 @@ modelo sabe tomarlas bien: con modelos menos potentes, los arneses tradicionales
 
 ## Instalación
 
-Plataformas compatibles: **macOS y Linux**. La CLI y la interfaz web también funcionan en Linux dentro de WSL2.
-**Windows nativo: próximamente.** La aplicación de escritorio se compila para macOS (Apple Silicon e Intel) y Linux
-(x64); consulta [desktop/README.md](desktop/README.md) para ver los detalles de compilación.
+Plataformas compatibles : **macOS, Linux y Windows**. La CLI y la interfaz web también funcionan en Linux dentro de
+WSL2. En Windows, Freehand ejecuta los comandos del modelo con bash, así que necesita Git for Windows (que lo incluye);
+el instalador de abajo lo añade si falta. La aplicación de escritorio se compila para macOS (Apple Silicon e Intel) y
+Linux (x64); consulta [desktop/README.md](desktop/README.md) para ver los detalles de compilación.
 
 En macOS o Linux:
 
 ```bash
 curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh
+```
+
+En Windows (PowerShell):
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/microsoft/FreeHand/main/install.ps1 | iex"
 ```
 
 O instálalo desde [PyPI](https://pypi.org/project/freehand-ai/) (Python 3.10+):

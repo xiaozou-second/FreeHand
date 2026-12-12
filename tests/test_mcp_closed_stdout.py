@@ -1,6 +1,7 @@
 """A live MCP process can close stdout before exiting; report it as a transport error."""
 from __future__ import annotations
 
+import os
 import sys
 import time
 
@@ -9,6 +10,7 @@ import pytest
 from freehand import mcp
 
 
+@pytest.mark.skipif(os.name == "nt", reason="os.close(1) in a Windows child does not give the parent EOF")
 def test_a_server_that_closes_stdout_without_exiting_reports_an_mcp_error():
     transport = mcp.Stdio({"command": sys.executable, "args": ["-c", "import os,time; os.close(1); time.sleep(15)"]})
     try:
@@ -20,6 +22,7 @@ def test_a_server_that_closes_stdout_without_exiting_reports_an_mcp_error():
         transport.close()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="os.close(1) in a Windows child does not give the parent EOF")
 def test_a_server_that_closes_stdout_fails_subsequent_receives_immediately():
     transport = mcp.Stdio({"command": sys.executable, "args": ["-c", "import os,time; os.close(1); time.sleep(15)"]})
     try:

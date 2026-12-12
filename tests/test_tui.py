@@ -4,7 +4,6 @@ from __future__ import annotations
 import io
 import re
 import subprocess
-import sys
 
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
@@ -54,7 +53,7 @@ def test_clipboard_image_on_macos(monkeypatch):
             open(path, "wb").write(PNG)
         return subprocess.CompletedProcess(args, 0, b"", b"")
 
-    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(inputs, "HOST", "darwin")
     monkeypatch.setattr(subprocess, "run", fake_run)
     assert inputs.clipboard_image() == PNG
     monkeypatch.setattr(subprocess, "run", lambda args, **kw: subprocess.CompletedProcess(args, 0, b"", b""))

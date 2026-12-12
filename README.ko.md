@@ -54,14 +54,21 @@ DeepSeek Harness와 비교한 결과, 실행한 모든 설정에서 가장 높�
 
 ## 설치
 
-지원 플랫폼은 **macOS와 Linux**입니다. CLI와 웹 인터페이스는 WSL2의 Linux에서도 실행됩니다. **네이티브 Windows는 곧
-지원될 예정입니다.** 데스크톱 빌드는 macOS(Apple Silicon 및 Intel)와 Linux(x64)를 대상으로 하며, 빌드에 관한 자세한
+지원 플랫폼은 **macOS, Linux, Windows**입니다. CLI와 웹 인터페이스는 WSL2의 Linux에서도 실행됩니다. Windows에서는
+모델의 명령을 bash로 실행하므로 Git for Windows(bash 포함)가 필요하며, 아래 설치 스크립트가 없을 때 설치합니다.
+데스크톱 빌드는 macOS(Apple Silicon 및 Intel)와 Linux(x64)를 대상으로 하며, 빌드에 관한 자세한
 내용은 [desktop/README.md](desktop/README.md)에 있습니다.
 
 macOS 또는 Linux에서는 다음 명령을 실행합니다.
 
 ```bash
 curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh
+```
+
+Windows에서는(PowerShell):
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/microsoft/FreeHand/main/install.ps1 | iex"
 ```
 
 또는 [PyPI](https://pypi.org/project/freehand-ai/)에서 바로 설치할 수 있습니다(Python 3.10+):

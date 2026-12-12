@@ -807,7 +807,9 @@ class Controller:
         finally:
             with self.lock:
                 self.shell_proc = self.shell_cancel = None
-        if box and box[0].returncode is not None and box[0].returncode < 0:
+        # A killed command exits with a signal's number on POSIX and with a plain code on Windows: the cancel flag
+        # says the person stopped it either way.
+        if cancel.is_set() or (box and box[0].returncode is not None and box[0].returncode < 0):
             output += "\n[stopped]"
         if share:
             shared = f"I ran this command myself:\n$ {command}\n{output.rstrip()}\n[exit {rc}]"

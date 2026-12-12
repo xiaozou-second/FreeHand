@@ -56,6 +56,14 @@ def new_group() -> dict[str, Any]:
     return {"start_new_session": True}
 
 
+def detach() -> dict[str, Any]:
+    """Popen kwargs for a process that outlives the one that started it: its own session on POSIX, no console on
+    Windows (closing the console, or Ctrl-C in it, ends every process still attached to it)."""
+    if WINDOWS:
+        return {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
 def _console_break(pid: int) -> bool:
     """CTRL_BREAK_EVENT to a process group: the closest thing a Windows console process has to SIGTERM."""
     try:

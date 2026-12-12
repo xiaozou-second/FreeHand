@@ -2,6 +2,8 @@
 area at narrow widths, signing in from inside a session, and /mcp, /diff, /copy, /help and /status."""
 from __future__ import annotations
 
+import os
+
 import io
 import json
 import stat
@@ -369,7 +371,8 @@ def test_a_first_start_without_credentials_offers_the_ways_to_sign_in_and_takes_
     drv.send("sk-ant-never-shown\r")
     drv.back()
     assert providers.api_key("ANTHROPIC_API_KEY") == "sk-ant-never-shown"
-    assert stat.S_IMODE((isolated_home / "auth.json").stat().st_mode) == 0o600
+    if os.name != "nt":                     # Windows has no mode bits: the profile's ACLs are what keep it private
+        assert stat.S_IMODE((isolated_home / "auth.json").stat().st_mode) == 0o600
     assert "Anthropic API key saved in" in drv.out and "New sessions use Anthropic" in drv.out
     cfg = drv.app.agent.cfg                                       # the session that had no key gave way to one that has
     assert cfg["provider"] == "anthropic" and session.credentials_problem(cfg) is None

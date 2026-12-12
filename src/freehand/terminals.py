@@ -18,7 +18,7 @@ from typing import Any
 class Terminal:
     def __init__(self, cwd: Path, owner: str) -> None:
         if os.name != "posix":
-            raise ValueError("Integrated terminals currently require macOS or Linux.")
+            raise ValueError("The terminal panel needs a POSIX pty: on Windows, use WSL2 for terminals.")
         import fcntl
         import termios
         self.id, self.owner, self.cwd, self.name = uuid.uuid4().hex, owner, str(cwd), ""

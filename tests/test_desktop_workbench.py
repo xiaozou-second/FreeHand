@@ -1,14 +1,18 @@
 """Desktop recovery and packaging contracts; no update server or user credentials."""
 from pathlib import Path
 import json
+import os
 import shutil
 import subprocess
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+# The desktop app is built for macOS and Linux; its Node modules resolve POSIX paths (a venv's bin/freehand).
+POSIX_PATHS = pytest.mark.skipif(os.name == "nt", reason="the desktop build targets macOS and Linux")
 
 
+@POSIX_PATHS
 def test_desktop_source_ui_and_cli_selection():
     node = shutil.which("node")
     if not node:
@@ -19,6 +23,7 @@ def test_desktop_source_ui_and_cli_selection():
     assert result.stdout == "ok\n"
 
 
+@POSIX_PATHS
 @pytest.mark.parametrize("script", ["desktop_recovery.js", "desktop_service.js"])
 def test_desktop_service_recovery(script):
     node = shutil.which("node")

@@ -10,6 +10,7 @@ import urllib.error
 import pytest
 
 from freehand import daemon
+from freehand.runtime import host
 
 
 def stop(state):
@@ -37,7 +38,8 @@ def test_a_background_server_is_started_reused_and_replaced_by_a_newer_build(
     state = daemon.read_state()
     try:
         assert first["reused"] is False and state["build"] == "build-a"
-        assert oct(daemon.state_path().stat().st_mode)[-3:] == "600"           # it holds the token
+        if os.name != "nt":                 # it holds the token; Windows has no mode bits, the profile's ACLs decide
+            assert oct(daemon.state_path().stat().st_mode)[-3:] == "600"
         assert daemon.ensure(tmp_path) == {**first, "reused": True}             # the app opened again: same server
         assert daemon.ping(state)["busy"] is False
         monkeypatch.setenv("FREEHAND_WEB_BUILD", "build-b")                     # an update, while it is idle
@@ -97,3 +99,21 @@ def test_a_refused_shutdown_never_starts_a_second_server(tmp_path, monkeypatch, 
         with pytest.raises(urllib.error.HTTPError) as error:
             daemon.ensure(tmp_path)
         assert error.value.code == status
+
+
+def test_the_background_server_is_started_so_that_it_outlives_this_process(tmp_path, monkeypatch):
+    monkeypatch.setenv("FREEHAND_WEB_BUILD", "build-a")
+    state = {"url": "http://127.0.0.1:1/?token=t", "token": "t", "pid": 1, "build": "build-a"}
+    answers = iter([None, state])
+    monkeypatch.setattr(daemon, "read_state", lambda: next(answers, state))
+    monkeypatch.setattr(daemon, "ping", lambda s: {"build": "build-a", "busy": False})
+    started = {}
+
+    def start(args, **kwargs):
+        started.update(args=args, **kwargs)
+        return __import__("types").SimpleNamespace(pid=1)
+
+    monkeypatch.setattr(daemon.subprocess, "Popen", start)
+    daemon.ensure(tmp_path)
+    assert {key: started[key] for key in host.detach()} == host.detach()
+    assert started["stdout"] is started["stderr"]     # the log file, since there is no console to write to

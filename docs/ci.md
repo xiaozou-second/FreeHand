@@ -13,9 +13,9 @@ quick checks ──┴─► core + browser + runtime/install/dependencies ─�
 | Check | Coverage |
 | --- | --- |
 | Quick checks | Python/JS/workflow syntax, CI contracts, documentation assets, wheel and sdist builds; runs once |
-| Core | Non-browser tests (backend + Node contracts): Linux/macOS × Python 3.10/3.14, 3 parallel shards per runner |
+| Core | Non-browser tests (backend + Node contracts): Linux/macOS × Python 3.10/3.14 and Windows × Python 3.12, 3 parallel shards per runner |
 | Browser | Chrome-required journeys and UI interactions: Linux/macOS × three shards, on Python 3.10 |
-| Runtime / install / dependencies | Python 3.9 imports, installer smoke test, desktop dependency audit/contracts |
+| Runtime / install / dependencies | Python 3.9 imports, installer smoke test (`install.sh` on Linux, `install.ps1` on Windows), desktop dependency audit/contracts |
 | CI result | Always runs; verifies that every applicable job succeeded and writes a readable summary |
 
 Core and browser are disjoint test sets. The default `pytest -q` still runs their union. CI does not retry failed

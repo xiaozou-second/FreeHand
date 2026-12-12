@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import time
+from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
@@ -46,6 +48,15 @@ def git(cwd, *args):
                           text=True, check=True).stdout
 
 
+def test_opening_the_folder_on_windows_does_not_wait_for_explorers_exit_code(client, monkeypatch):
+    sid = create(client)
+    started = []
+    monkeypatch.setattr(workbench, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(workbench.subprocess, "Popen", lambda args, **kwargs: started.append((args, kwargs)))
+    assert post(client, "open-folder", sid) == (200, {"ok": True})
+    assert started[0][0] == ["explorer.exe", str(client.hub.cwd)]
+
+
 def test_state_survives_server_ports_and_merges_separate_drafts(client, tmp_path):
     assert post(client, "state", changes={"freehand.drafts": {"a": "first"}, "freehand.sideWidth": "333"})[0] == 200
     assert post(client, "state", changes={"freehand.drafts": {"b": "second"}})[0] == 200
@@ -58,7 +69,10 @@ def test_state_survives_server_ports_and_merges_separate_drafts(client, tmp_path
         assert other.request("/api/workbench/state", token=False)[0] == 403
         assert other.request("/api/workbench/state", {"changes": {}}, headers={"Origin": "https://bad.test"})[0] == 403
         assert post(other, "state", changes={"not-a-preference": "x"})[0] == 400
-        assert (auth.home() / "workbench.sqlite3").stat().st_mode & 0o777 == 0o600
+        if os.name == "nt":
+            assert (auth.home() / "workbench.sqlite3").is_file()      # Windows has no mode bits to keep private
+        else:
+            assert (auth.home() / "workbench.sqlite3").stat().st_mode & 0o777 == 0o600
     finally:
         other.close()
     assert post(client, "state", changes={"freehand.drafts": {"a": None}})[0] == 200
@@ -187,6 +201,7 @@ def test_git_operations_and_isolated_worktree(client):
     assert not path.exists()
 
 
+@pytest.mark.skipif(os.name != "posix", reason="the integrated terminal needs a POSIX pty")
 def test_terminal_interaction_interrupt_and_owner_isolation(client):
     sid, other = create(client), create(client, True)
     status, terminal = post(client, "terminal", sid, action="start")
@@ -370,6 +385,7 @@ def test_app_inbox_keeps_outcomes_and_usage_is_local(client):
     assert get(client, "usage")[1]["items"][0]["id"] == sid
 
 
+@pytest.mark.skipif(os.name != "posix", reason="the integrated terminal needs a POSIX pty")
 def test_active_terminal_keeps_its_session_and_workspace(client, tmp_path):
     sid = create(client, True)
     t = post(client, "terminal", sid, action="start")[1]["id"]
@@ -407,3 +423,10 @@ def test_compaction_settings_defaults_validation_and_current_session(client):
     finally:
         controller.busy = False
     assert controller.agent.meta["model_calls"] == 0
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the pty the terminal panel needs is the POSIX host's")
+def test_the_terminal_panel_says_why_windows_cannot_open_one(client):
+    sid = create(client)
+    status, data = post(client, "terminal", sid, action="start")
+    assert status == 409 and "WSL2" in data["error"]

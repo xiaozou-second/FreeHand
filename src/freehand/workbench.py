@@ -589,7 +589,10 @@ class Workbench:
                 command, name = data.get("command"), data.get("name")
                 require(command is None or (isinstance(command, str) and len(command) <= 4000),
                         "A script is one command line of up to 4000 characters.")
-                term = Terminal(cwd, c.dir.name)
+                try:
+                    term = Terminal(cwd, c.dir.name)
+                except ValueError as exc:                    # a host without a pty: said, not a broken request
+                    raise WorkbenchError(str(exc), 409) from None
                 term.name = str(name)[:60] if isinstance(name, str) else ""
                 self.terminals[term.id] = term
                 if command:
@@ -609,7 +612,17 @@ class Workbench:
                 raise WorkbenchError("Unknown terminal operation.")
             return {"ok": True}
         if action == "open-folder":
-            run(cwd, ["/usr/bin/open", str(cwd)] if sys.platform == "darwin" else ["xdg-open", str(cwd)])
+            opener = ["/usr/bin/open"] if sys.platform == "darwin" else (
+                ["explorer.exe"] if sys.platform == "win32" else ["xdg-open"])
+            if sys.platform == "win32":
+                # Explorer reports 1 whether or not it showed the folder, so its exit code is not an answer.
+                try:
+                    subprocess.Popen([*opener, str(cwd)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
+                except OSError:
+                    raise WorkbenchError(f"Could not start {opener[0]}. Is it installed?", 409) from None
+            else:
+                run(cwd, [*opener, str(cwd)])
             return {"ok": True}
         if action == "editor":
             editor = data.get("editor") or "code"
@@ -625,7 +638,8 @@ class Workbench:
             self.idle_folder(cwd)
             source = inside(cwd, data.get("path") or ".")
             raw = data.get("destination")
-            require(isinstance(raw, str) and raw.startswith(("/", "~")), "Choose an absolute destination path.")
+            require(isinstance(raw, str) and Path(raw).expanduser().is_absolute(),
+                    "Choose an absolute destination path.")
             target = Path(raw).expanduser().resolve()
             require(not target.exists(),
               "The destination already exists. Choose a new name; nothing was overwritten.", 409)

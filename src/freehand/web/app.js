@@ -390,7 +390,9 @@ const when = (ts) => {
     : s < 7 * 86400 ? `${Math.round(s / 86400)}d`
       : new Date(ts * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 };
-const baseName = (path) => path.split("/").filter(Boolean).pop() || "/";
+// A path a Windows host names with \ is split on both separators; elsewhere a backslash is part of the name.
+const baseName = (path) => path.split(/^(?:[a-z]:[\\/]|\\\\)/i.test(path) ? /[\\/]/ : /\//)
+  .filter(Boolean).pop() || "/";
 // "none" is thinking off; a model that only turns thinking on or off is offered ["none", "high"]: off and on.
 const effortName = (effort, offered) => (effort === "none" ? "Off"
   : effort === "high" && offered?.length === 2 && offered[0] === "none" ? "On"

@@ -305,7 +305,9 @@ def fake_process(monkeypatch, script):
     real = subprocess.Popen
     seen = []
     def start(args, **kwargs):
-        seen.append(kwargs["env"])
+        if "freehand.copilot_bridge" not in args:   # anything else the product starts (taskkill, a probe)
+            return real(args, **kwargs)
+        seen.append(kwargs.get("env"))
         return real([sys.executable, "-u", "-c", script], **kwargs)
     monkeypatch.setattr(copilot.subprocess, "Popen", start)
     return seen

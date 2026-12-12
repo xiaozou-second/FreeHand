@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from html import escape
+import os
 import subprocess
 import threading
 from types import SimpleNamespace
@@ -236,6 +237,21 @@ def test_invalid_missing_outside_and_symlink_paths_are_refused(client, launches)
     assert not launches
 
 
+def test_windows_hands_files_to_the_shell_and_does_not_judge_explorers_exit_code(client, monkeypatch):
+    sid = client.request("/api/sessions", {})[1]["id"]
+    file = client.hub.cwd / "review.pdf"
+    file.write_bytes(b"%PDF-1.4")
+    at = f"/api/sessions/{sid}/file-action"
+    monkeypatch.setattr(server, "sys", SimpleNamespace(platform="win32"))
+    started, handed = [], []
+    monkeypatch.setattr(server.subprocess, "Popen", lambda args, **kwargs: started.append((args, kwargs)))
+    monkeypatch.setattr(server.os, "startfile", lambda target: handed.append(target), raising=False)
+    assert client.request(at, {"path": file.name, "action": "reveal"}) == (200, {"ok": True})
+    assert started[0][0] == ["explorer.exe", "/select,", str(file)]
+    assert client.request(at, {"path": file.name, "action": "open"}) == (200, {"ok": True})
+    assert handed == [str(file)]
+
+
 def test_native_actions_are_authenticated_post_only_and_use_argv(client, launches):
     sid = client.request("/api/sessions", {})[1]["id"]
     file = client.hub.cwd / "a ; $(touch nope) '中文'.pdf"
@@ -260,7 +276,10 @@ def test_native_actions_are_authenticated_post_only_and_use_argv(client, launche
 def test_programs_cannot_be_opened_and_html_downloads_cannot_execute(client, launches, monkeypatch):
     sid = client.request("/api/sessions", {})[1]["id"]
     at = f"/api/sessions/{sid}"
-    for name in ("run.sh", "run.command", "evil.app", "evil.desktop", "evil.html", "macro.docm", "exec.pdf"):
+    # exec.pdf is an allowed extension made executable: the bit says nothing on Windows, where os.access cannot see it.
+    names = ["run.sh", "run.command", "evil.app", "evil.desktop", "evil.html", "macro.docm"]
+    names += ["exec.pdf"] if os.name != "nt" else []
+    for name in names:
         path = client.hub.cwd / name
         path.write_text("<script>alert(1)</script>")
         if name == "exec.pdf":

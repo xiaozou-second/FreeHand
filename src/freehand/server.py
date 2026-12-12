@@ -208,20 +208,27 @@ def linked_file_action(path: Path, action: str, *, browser_url: str = "", editor
     if action == "editor" and (not info["can_edit"] or editor not in ("code", "cursor", "windsurf", "zed")):
         raise ApiError(415, "Choose a supported editor and a text or code file.")
     target = browser_url if action == "browser" else str(path)
+    if sys.platform == "win32" and action in ("open", "browser", "reveal"):
+        # Explorer reports 1 whether or not it showed the window, and it returns at once: neither its answer nor
+        # a wait says anything about what happened, so the shell is simply asked.
+        try:
+            if action == "reveal":
+                subprocess.Popen(["explorer.exe", "/select,", str(path)], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                os.startfile(target)
+        except OSError:
+            raise ApiError(409, "The system could not open this file. Use Download or Copy path instead.") from None
+        return
     if action == "editor":
         apps = {"code": "Visual Studio Code", "cursor": "Cursor", "windsurf": "Windsurf", "zed": "Zed"}
         # GUI installations on macOS need not install the optional shell command.
         args = ["/usr/bin/open", "-a", apps[editor], str(path)] if sys.platform == "darwin" else [editor, str(path)]
     elif sys.platform == "darwin":
         args = ["/usr/bin/open", *({"reveal": ["-R"], "preview": ["-a", "Preview"]}.get(action, [])), target]
-    elif sys.platform == "win32":
-        args = ["explorer.exe", "/select,", str(path)]
     else:
         args = ["xdg-open", str(path.parent) if action == "reveal" else target]
     try:
-        if sys.platform == "win32" and action in ("open", "browser"):
-            os.startfile(target)
-            return
         # Paths are absolute, separate argv entries: spaces, quotes and shell syntax are just filename characters.
         result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, timeout=10)
@@ -696,7 +703,8 @@ class Hub:
             names = []
             for root, dirs, found in os.walk(cwd):
                 dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__")]
-                names += [os.path.relpath(os.path.join(root, f), cwd) for f in found]
+                # the page and the model's @ menu write a path with /, whatever the host's separator is
+                names += [os.path.relpath(os.path.join(root, f), cwd).replace(os.sep, "/") for f in found]
                 if len(names) > FILES_MAX:
                     break
         q = q.lower()
@@ -818,6 +826,21 @@ class Handler(BaseHTTPRequestHandler):
     def json(self, payload: Any, status: int = 200) -> None:
         self.reply(status, json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
+    def _drop_body(self) -> None:
+        """Read and discard a refused request's body, without parsing any of it. Windows resets a connection that is
+        closed with data still unread, and the client would then lose the refusal itself; POSIX does not."""
+        if getattr(self, "_body_consumed", False):
+            return                                  # already read (a body that would not parse): nothing to drain
+        try:
+            left = min(int((self.headers.get("Content-Length") or "0").strip() or 0), BODY_MAX)
+        except ValueError:
+            return
+        while left > 0:
+            chunk = self.rfile.read(min(left, 65536))
+            if not chunk:
+                return
+            left -= len(chunk)
+
     def body(self) -> dict[str, Any]:
         raw_len = (self.headers.get("Content-Length") or "0").strip()
         try:
@@ -828,6 +851,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "Invalid Content-Length header.")
         if n > BODY_MAX:
             raise ApiError(413, "The request is too large.")
+        self._body_consumed = True
         try:
             data = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
@@ -1093,7 +1117,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self.hub.active = time.time()
         if not self.allowed(changing=True):
-            # the body is not read: the connection cannot carry another request, which would start inside it
+            # the body is not kept: the connection cannot carry another request, which would start inside it
+            self._drop_body()
             self.close_connection = True
             self.json({"error": "This request did not come from Freehand's own page.", "code": "forbidden"}, 403)
             return
@@ -1101,6 +1126,7 @@ class Handler(BaseHTTPRequestHandler):
             self.json(self.post([p for p in urllib.parse.urlsplit(self.path).path.split("/") if p], self.body()))
         except ApiError as exc:
             if exc.status in (400, 413):              # perhaps refused before the body was read: as above
+                self._drop_body()
                 self.close_connection = True
             self.json(exc.payload, exc.status)
         except workbench.WorkbenchError as exc:
@@ -1266,10 +1292,21 @@ class Handler(BaseHTTPRequestHandler):
         raise ApiError(404, "Not found.")
 
 
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """A connection its client dropped is not a fault to log: a page reload, a cancelled event stream or a
+        closed preview does it. Windows reports the reset where POSIX mostly sees a closed pipe, and a traceback
+        would be the only thing in web.log when someone is asked for it."""
+        import sys                         # not the module attribute: a test replaces server.sys with a stub
+        if isinstance(sys.exc_info()[1], (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def make_server(cwd: Path, port: int = 0) -> tuple[ThreadingHTTPServer, Hub]:
     hub = Hub(cwd)
     handler = type("FreehandHandler", (Handler,), {"hub": hub})
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    httpd = Server(("127.0.0.1", port), handler)
     httpd.daemon_threads = True
     close = httpd.server_close
 

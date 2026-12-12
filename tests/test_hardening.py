@@ -391,8 +391,10 @@ def test_gc_keeps_a_recent_snapshot_of_a_missing_workdir_and_the_trace_of_a_tras
 
 
 @pytest.mark.parametrize("has_lock_file", [True, False], ids=["ran", "never-ran"])
+@pytest.mark.skipif(os.name == "nt", reason="Windows cannot move a folder that holds an open file: the lock is "
+                                            "let go just before the move")
 def test_trash_keeps_the_session_lock_until_the_folder_has_moved(has_lock_file, isolated_home, monkeypatch):
-    import fcntl
+    from freehand.runtime import host
     folder = session.create(None, interactive=True)
     lock = folder / ".state" / "session.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
@@ -404,11 +406,10 @@ def test_trash_keeps_the_session_lock_until_the_folder_has_moved(has_lock_file, 
 
     def move(src, dst):
         with open(lock, "a+") as f:                               # what a turn starting in another Freehand does
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if host.lock(f, blocking=False):
                 held.append(False)
-                fcntl.flock(f, fcntl.LOCK_UN)
-            except BlockingIOError:
+                host.unlock(f)
+            else:
                 held.append(True)
         return real_move(src, dst)
 
@@ -423,19 +424,20 @@ def test_an_interrupted_save_leaves_the_previous_session_files(kind, tmp_path, i
     c = hub.create(None)
     c.save_messages([{"text": "first"}])
     session.set_title(c.dir, "Before")
-    real_write = Path.write_text
+    from freehand.runtime import host
+    real_write = host.write_text
 
-    def cut_off(self, data, *args, **kwargs):                     # killed halfway through the write
-        real_write(self, data[: len(data) // 2], *args, **kwargs)
+    def cut_off(path, data):                                      # killed halfway through the write
+        real_write(path, data[: len(data) // 2])
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(Path, "write_text", cut_off)
+    monkeypatch.setattr(host, "write_text", cut_off)
     with pytest.raises(KeyboardInterrupt):
         if kind == "title":
             session.set_title(c.dir, "After")
         else:
             c.save_messages([{"text": "first"}, {"text": "second"}])
-    monkeypatch.setattr(Path, "write_text", real_write)
+    monkeypatch.setattr(host, "write_text", real_write)
     assert session.info(c.dir).get("title") == "Before"
     assert c.messages() == [{"text": "first"}]
 

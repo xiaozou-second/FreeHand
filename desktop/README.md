@@ -31,9 +31,10 @@ Desktop builds target **macOS (Apple Silicon and Intel)** and **Linux x64**. The
 macOS runners and Ubuntu 24.04; Linux packaging produces AppImage, deb and x86_64 RPM files.
 RPM packages are intended for Fedora users; the build matrix does not test every Linux distribution.
 Linux ARM64 desktop builds are not covered by the release matrix. **Native Windows: coming soon.**
-The CLI and web interface support macOS and Linux, including Linux under WSL2; WSL2 desktop GUI builds are not a
-release target. The published 0.1.1 macOS previews are ad-hoc signed, not Developer ID signed/notarized;
-install them manually. See the update and release requirements below.
+The CLI and web interface support macOS, Linux (including Linux under WSL2) and Windows, where the model's commands
+run in the bash Git for Windows installs; WSL2 desktop GUI builds are not a release target. The published 0.1.1
+macOS previews are ad-hoc signed, not Developer ID signed/notarized; install them manually. See the update and
+release requirements below.
 
 ## Install the RPM on Fedora
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -341,10 +342,11 @@ def test_daily_round_trip_preserves_each_draft_and_attachment(client, chrome_pag
     page.call("Input.insertText", {"text": "Cancelled rename"})
     key(page, "Escape")
     assert page.eval("$('title').textContent") == "Daily Alpha"
-    key(page, "j", 2)
-    page.wait_for("Boolean(document.querySelector('.term-tab'))")
-    key(page, "j", 2)
-    assert page.eval("document.querySelector('.termdock').hidden && document.activeElement === input")
+    if os.name == "posix":                       # the terminal drawer needs a POSIX pty
+        key(page, "j", 2)
+        page.wait_for("Boolean(document.querySelector('.term-tab'))")
+        key(page, "j", 2)
+        assert page.eval("document.querySelector('.termdock').hidden && document.activeElement === input")
     switch(second, "Daily Beta")
     assert page.eval("input.value") == "Beta draft"
     page.eval("keepDraft(); saveDrafts(); freehandStorage.flush()")

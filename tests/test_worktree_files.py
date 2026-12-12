@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 from pathlib import Path
 from urllib.parse import quote
 
@@ -63,7 +64,7 @@ def test_worktree_file_links_preview_download_and_reload(project, tmp_path, laun
     for raw in (str(notes), notes.as_uri(), "../release worktree 中文/docs/" + notes.name):
         status, data = client.request(endpoint(sid, "file-preview", raw))
         assert status == 200, data
-        assert data["text"] == notes.read_text(encoding="utf-8")
+        assert data["text"] == notes.read_bytes().decode("utf-8")   # as the file holds it: git may write CRLF
         assert data["path"] == str(notes.resolve())
     assert client.request(endpoint(sid, "file-info", notes))[0] == 200
     assert client.raw(endpoint(sid, "download", notes))[1] == notes.read_bytes()
@@ -270,6 +271,7 @@ def test_worktree_markdown_preview_and_context_actions(project, tmp_path, chrome
 
 
 @pytest.mark.parametrize("mode", ["truncated", "prunable", "bare"])
+@pytest.mark.skipif(os.name == "nt", reason="a folder name cannot hold a quote on Windows")
 def test_incomplete_or_inactive_worktree_listings_do_not_grant_access(project, tmp_path, monkeypatch, mode):
     client, sid = project
     notes = add_worktree(client, tmp_path / 'release "quoted" 中文')

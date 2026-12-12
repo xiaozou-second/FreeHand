@@ -67,6 +67,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         python: ["3.10", "3.14"]
+        include:
+          # Windows differs where the other two agree (a POSIX shell, process groups, file locks): one Python
+          # version covers it, and a second would only double its minutes.
+          - os: windows-latest
+            python: "3.12"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -152,12 +157,29 @@ jobs:
   install-script:
     needs: [scope, quality]
     if: needs.scope.outputs.full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - run: FREEHAND_INSTALL_SPEC="$PWD" sh install.sh
-      - run: ~/.local/bin/freehand --version
+      - name: Install with the POSIX script
+        if: runner.os == 'Linux'
+        run: FREEHAND_INSTALL_SPEC="$PWD" sh install.sh
+      - name: Run the installed command
+        if: runner.os == 'Linux'
+        run: ~/.local/bin/freehand --version
+      - name: Install with the PowerShell script
+        if: runner.os == 'Windows'
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:FREEHAND_INSTALL_SPEC = "$PWD"
+          powershell -ExecutionPolicy ByPass -File install.ps1
+      - name: Run the installed command
+        if: runner.os == 'Windows'
+        run: ~\.local\bin\freehand.exe --version
 
   desktop-dependencies:
     needs: [scope, quality]

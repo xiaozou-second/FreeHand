@@ -52,14 +52,21 @@ Freehand 得分最高、成本最低，平均耗时也最短。
 
 ## 安装
 
-支持平台：**macOS 和 Linux**。命令行和 Web 界面也可在 WSL2 的 Linux 环境中运行。
-**原生 Windows：coming soon（即将支持）。** 桌面构建面向 macOS（Apple Silicon 和 Intel）及 Linux（x64），
+支持平台：**macOS、Linux 和 Windows**。命令行和 Web 界面也可在 WSL2 的 Linux 环境中运行。
+在 Windows 上，Freehand 用 bash 执行模型给出的命令，因此需要 Git for Windows（自带 bash）；下面的安装脚本在缺失时会
+自动安装。桌面构建面向 macOS（Apple Silicon 和 Intel）及 Linux（x64），原生 Windows 桌面版 coming soon（即将支持），
 构建说明见 [desktop/README.md](desktop/README.md)。
 
 在 macOS 或 Linux 上安装：
 
 ```bash
 curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh
+```
+
+在 Windows 上（PowerShell）：
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/microsoft/FreeHand/main/install.ps1 | iex"
 ```
 
 也可以直接从 [PyPI](https://pypi.org/project/freehand-ai/) 安装（需 Python 3.10+）：

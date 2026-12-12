@@ -611,7 +611,10 @@ def editor_command(path: str, text: str) -> list[str]:
     import shlex
     import shutil
     raw = os.environ.get("VISUAL") or os.environ.get("EDITOR") or ("nano" if shutil.which("nano") else "vi")
-    argv = shlex.split(raw) or ["vi"]
+    # A POSIX shell's quoting on POSIX; on Windows the variable holds a command line, where \ is a separator.
+    argv = shlex.split(raw, posix=os.name != "nt") or ["vi"]
+    if os.name == "nt":
+        argv = [a[1:-1] if len(a) > 1 and a[0] == a[-1] and a[0] in "\"'" else a for a in argv]
     lines = text.split("\n")
     line, col = len(lines), len(lines[-1]) + 1
     found = shutil.which(argv[0])

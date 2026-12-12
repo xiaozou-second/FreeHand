@@ -38,7 +38,8 @@ def finish(snaps: Snapshots, commit: str) -> None:
 
 
 def contents(path: Path) -> dict[str, bytes]:
-    return {str(p.relative_to(path)): p.read_bytes() for p in path.rglob("*") if p.is_file()}
+    # keys as the product names files ("/"), so a test that picks a folder out of them reads the same on every host
+    return {str(p.relative_to(path)).replace(os.sep, "/"): p.read_bytes() for p in path.rglob("*") if p.is_file()}
 
 
 @pytest.fixture

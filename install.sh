@@ -7,6 +7,14 @@
 # else to install, for example a local checkout. Run it again, or `freehand update`, to upgrade.
 set -eu
 
+case "$(uname -s 2>/dev/null || true)" in
+    MSYS*|MINGW*|CYGWIN*)
+        # Git Bash on Windows: uv's installer is a POSIX one, so this installs nothing a Windows shell can run.
+        echo "This is a Windows shell: run the PowerShell installer instead:" >&2
+        echo '  powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/microsoft/FreeHand/main/install.ps1 | iex"' >&2
+        exit 2 ;;
+esac
+
 spec="${FREEHAND_INSTALL_SPEC:-git+https://github.com/microsoft/FreeHand}"
 caller_path="$PATH"     # the PATH of the shell that ran this, which is where `freehand` is typed next
 

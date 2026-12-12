@@ -923,6 +923,11 @@ def cmd_mcp(args: argparse.Namespace) -> int:
 
 def cmd_acp(args: argparse.Namespace) -> int:
     from freehand import acp
+    if os.name == "nt":
+        # The adapter reads a select()able stdin and binds a unix socket: both are the POSIX host's.
+        print("ACP needs a POSIX host; on Windows, run Freehand in WSL2 and point the editor at that.",
+              file=sys.stderr)
+        return 2
     overrides = {k: v for k, v in (("model", args.session_model), ("reasoning_effort", args.session_effort),
                                   ("provider", args.provider), ("api_base", args.api_base),
                                   ("api_key_env", args.api_key_env)) if v}
@@ -955,6 +960,13 @@ def cmd_web(args: argparse.Namespace) -> int:
         if not args.no_open:
             import webbrowser
             webbrowser.open(url)
+    if os.name == "nt":
+        import signal
+
+        def break_as_interrupt(*_: Any) -> None:
+            raise KeyboardInterrupt          # a Windows console's Ctrl-Break is SIGBREAK, not SIGINT
+
+        signal.signal(signal.SIGBREAK, break_as_interrupt)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

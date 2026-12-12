@@ -52,14 +52,21 @@ them well: with weaker models, traditional harnesses still do better ([Results](
 
 ## Install
 
-Supported platforms: **macOS and Linux**. The CLI and web interface also run in Linux under WSL2.
-**Native Windows: coming soon.** Desktop builds target macOS (Apple Silicon and Intel) and Linux (x64);
-see [desktop/README.md](desktop/README.md) for build details.
+Supported platforms: **macOS, Linux and Windows**. The CLI and web interface run in Linux under WSL2 too.
+On Windows, Freehand runs the model's commands in bash, so it needs Git for Windows (which brings one); the
+installer below adds it when it is missing. Desktop builds target macOS (Apple Silicon and Intel) and Linux (x64);
+a native Windows build is **coming soon**. See [desktop/README.md](desktop/README.md) for build details.
 
 On macOS or Linux:
 
 ```bash
 curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh
+```
+
+On Windows (PowerShell):
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/microsoft/FreeHand/main/install.ps1 | iex"
 ```
 
 Or install from [PyPI](https://pypi.org/project/freehand-ai/) (Python 3.10+):
@@ -69,8 +76,9 @@ pip install freehand-ai
 # or: uv tool install freehand-ai
 ```
 
-The script installs [uv](https://docs.astral.sh/uv/) if it is missing, then Freehand with its own Python 3.12. If you
-already have uv, the same thing is `uv tool install --python 3.12 git+https://github.com/microsoft/FreeHand`.
+The script installs [uv](https://docs.astral.sh/uv/) if it is missing, then Freehand with its own Python 3.12; the
+PowerShell one also installs Git for Windows when there is no bash yet. If you already have uv, the same thing is
+`uv tool install --python 3.12 git+https://github.com/microsoft/FreeHand`.
 `freehand update` upgrades the uv tool installation. To work on Freehand itself, see [Development](#development).
 
 ## Quick start

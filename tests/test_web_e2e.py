@@ -29,6 +29,8 @@ from freehand.runtime import providers, wsclient
 
 
 def _find_chrome() -> str | None:
+    folders = [os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"),
+               os.environ.get("LocalAppData")]
     candidates = [
         os.environ.get("FREEHAND_CHROME") or "",
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -37,6 +39,9 @@ def _find_chrome() -> str | None:
         shutil.which("google-chrome-stable") or "",
         shutil.which("chromium") or "",
         shutil.which("chromium-browser") or "",
+        # Windows installs it per user or for everyone, never on PATH.
+        *[os.path.join(folder, "Google", "Chrome", "Application", "chrome.exe") for folder in folders if folder],
+        *[os.path.join(folder, "Chromium", "Application", "chrome.exe") for folder in folders if folder],
     ]
     for path in candidates:
         if path and os.path.isfile(path) and os.access(path, os.X_OK):
@@ -89,7 +94,10 @@ class CDPPage:
         port = 0
         while time.time() < deadline:
             if port_file.is_file():
-                lines = port_file.read_text(encoding="utf-8", errors="replace").splitlines()
+                try:
+                    lines = port_file.read_text(encoding="utf-8", errors="replace").splitlines()
+                except OSError:                    # Windows: Chrome still holds the file it is writing
+                    lines = []
                 if lines and lines[0].strip().isdigit():
                     port = int(lines[0].strip())
                     break

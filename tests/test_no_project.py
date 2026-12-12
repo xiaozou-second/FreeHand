@@ -7,6 +7,7 @@ from urllib.parse import quote
 
 import pytest
 
+from freehand.runtime import host
 from fakes import FakeResponses, call, say
 from freehand import server, session
 from freehand.control import Controller
@@ -139,7 +140,7 @@ def test_model_runs_in_workspace_and_reopen_and_branches_keep_it(client):
         wait_until(lambda: not c.busy, what="workspace turn")
         assert (c.cwd / "result.txt").read_text() == "made"
         text = srv.requests[0]["input"][0]["content"][0]["text"]
-        assert f"cwd: {c.cwd}" in text and "DO NOT LOAD THIS" not in text
+        assert f"cwd: {host.shell_path(c.cwd)}" in text and "DO NOT LOAD THIS" not in text
         assert c.state()["undo_off"] is None
         reopened = server.Hub(client.hub.cwd).controller(sid)
         assert reopened.cwd == c.cwd and reopened.state()["project"] is None

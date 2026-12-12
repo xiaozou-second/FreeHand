@@ -56,14 +56,21 @@ modifications](CHANGELOG.md)
 
 ## Installation
 
-Plateformes prises en charge : **macOS et Linux**. La CLI et l'interface web fonctionnent aussi sous Linux dans WSL2.
-**Windows natif : bientôt disponible.** Les versions de bureau ciblent macOS (Apple Silicon et Intel) et Linux (x64) ;
-consultez [desktop/README.md](desktop/README.md) pour les détails de compilation.
+Plateformes prises en charge : **macOS, Linux et Windows**. La CLI et l'interface web fonctionnent aussi sous
+Linux dans WSL2. Sous Windows, Freehand exécute les commandes du modèle avec bash : Git for Windows (qui en fournit
+un) est nécessaire, et l'installateur ci-dessous l'ajoute s'il manque. Les versions de bureau ciblent macOS (Apple 
+Silicon et Intel) et Linux (x64) ; consultez [desktop/README.md](desktop/README.md) pour les détails de compilation.
 
 Sur macOS ou Linux :
 
 ```bash
 curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh
+```
+
+Sous Windows (PowerShell) :
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/microsoft/FreeHand/main/install.ps1 | iex"
 ```
 
 Ou installez depuis [PyPI](https://pypi.org/project/freehand-ai/) (Python 3.10+) :

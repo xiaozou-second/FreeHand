@@ -14,6 +14,8 @@ import pytest
 from fakes import FakeResponses, call, say
 from freehand import session
 
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="ACP needs a POSIX stdin and a unix socket (WSL2 on Windows)")
+
 
 class Peer:
     def __init__(self):

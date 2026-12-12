@@ -135,6 +135,44 @@ def test_update_uses_the_installer(tmp_path):
     assert cli.update_command(tmp_path, Path(freehand.__file__)) is None     # this source checkout
 
 
+@pytest.mark.skipif(os.name != "nt", reason="PowerShell runs install.ps1, the Windows installer")
+def test_install_ps1_installs_from_the_github_source_unless_told_otherwise(tmp_path):
+    import subprocess
+    fake = tmp_path / "fake-bin"
+    fake.mkdir()
+    log = tmp_path / "uv-args"
+    (fake / "uv.cmd").write_text(f'@echo off\r\n>>"{log}" echo %*\r\n')
+    script = Path(__file__).resolve().parents[1] / "install.ps1"
+    env = {k: v for k, v in os.environ.items() if k != "FREEHAND_INSTALL_SPEC"}
+    env["PATH"] = f"{fake};{env['PATH']}"
+
+    def run(**extra):
+        return subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "ByPass", "-File", str(script)],
+                              capture_output=True, text=True, check=True, timeout=120, env={**env, **extra})
+
+    run()
+    assert "tool install --upgrade --python 3.12 git+https://github.com/microsoft/FreeHand" in log.read_text()
+    checkout = tmp_path / "checkout"
+    run(FREEHAND_INSTALL_SPEC=str(checkout))
+    assert str(checkout) in log.read_text().splitlines()[-1]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="/bin/sh runs the POSIX installer; Windows has install.ps1")
+def test_install_sh_sends_a_windows_shell_to_the_powershell_installer(tmp_path):
+    import os
+    import subprocess
+    fake = tmp_path / "fake-bin"
+    fake.mkdir()
+    (fake / "uname").write_text("#!/bin/sh\necho MINGW64_NT-10.0-22631\n")
+    (fake / "uname").chmod(0o755)
+    script = Path(__file__).resolve().parents[1] / "install.sh"
+    done = subprocess.run(["/bin/sh", str(script)], capture_output=True, text=True,
+                          env={**os.environ, "PATH": f"{fake}:/usr/bin:/bin"})
+    assert done.returncode == 2
+    assert "install.ps1" in done.stderr and "Windows shell" in done.stderr
+
+
+@pytest.mark.skipif(os.name == "nt", reason="/bin/sh runs the POSIX installer; Windows has install.ps1")
 def test_install_sh_says_how_to_reach_freehand_when_its_directory_is_not_on_path(tmp_path):
     # uv's installer puts its directory on PATH for new shells only; "next: freehand login" in this one would fail.
     import os
@@ -155,6 +193,7 @@ def test_install_sh_says_how_to_reach_freehand_when_its_directory_is_not_on_path
     assert "not on" not in run(f"{fake}:{tools}:/usr/bin:/bin")
 
 
+@pytest.mark.skipif(os.name == "nt", reason="/bin/sh runs the POSIX installer; Windows has install.ps1")
 def test_install_sh_builds_from_the_github_source_unless_told_otherwise(tmp_path):
     # Freehand is not on PyPI yet, so the one-line install must not ask uv for a package it cannot find there.
     import os

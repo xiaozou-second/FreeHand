@@ -3,9 +3,11 @@ hidden behind a long paste, cache files offered for @, and your own command's ou
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import time
 
+import pytest
 from rich.console import Console
 from rich.text import Text
 
@@ -115,7 +117,7 @@ def test_usage_tells_this_sessions_use_and_names_the_chatgpt_page_only_with_that
         srv.close()
 
 
-def test_esc_esc_clears_the_input_and_up_brings_it_back(tmp_path):
+def test_esc_esc_clears_the_input_and_up_brings_it_back(tmp_path, isolated_home):
     srv = FakeResponses([])
     try:
         session.save_setting("api_base", srv.url)
@@ -124,13 +126,13 @@ def test_esc_esc_clears_the_input_and_up_brings_it_back(tmp_path):
         drv.send("half a thought")
         wait_until(lambda: buffer.text == "half a thought", what="the typing")
         drv.send("\x1b")
-        time.sleep(0.3)
+        time.sleep(0.7)
         drv.send("\x1b")
         wait_until(lambda: buffer.text == "", what="the input to clear")
         drv.send("\x1b[A")                                          # ↑
         wait_until(lambda: buffer.text == "half a thought", what="the cleared text to come back")
         drv.send("\x1b")                                            # Ctrl-D quits only an empty input
-        time.sleep(0.3)
+        time.sleep(0.7)
         drv.send("\x1b")
         wait_until(lambda: buffer.text == "", what="the input to clear")
         drv.quit()
@@ -216,6 +218,7 @@ def test_ctrl_r_searches_what_was_sent_and_puts_the_pick_in_the_input(tmp_path):
         srv.close()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the editor is a #!/bin/sh script, which Windows cannot run")
 def test_ctrl_g_writes_the_message_in_the_editor_and_shift_enter_is_a_new_line(tmp_path, monkeypatch):
     editor = tmp_path / "editor.sh"
     editor.write_text('#!/bin/sh\nprintf "first line\\nwritten in the editor\\n" > "$1"\n')

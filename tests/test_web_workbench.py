@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+
+import pytest
 
 from freehand import server, session
 from test_server import Client
@@ -75,6 +78,7 @@ def test_port_change_restores_text_attachments_preferences_and_session(client, c
         second.close()
 
 
+@pytest.mark.skipif(os.name != "posix", reason="the integrated terminal needs a POSIX pty")
 def test_terminal_does_not_send_model_messages_and_appearance_survives_reload(client, chrome_page):
     sid = create(client)
     start(chrome_page, client, sid)
@@ -289,6 +293,28 @@ def test_files_shows_its_folder_as_steps_and_keeps_it_when_a_file_is_opened_and_
     chrome_page.eval("document.querySelector('#drawer .crumb').click()")
     chrome_page.wait_for("document.querySelectorAll('#drawer .crumb').length === 1")
     assert client.hub.controller(sid).agent.meta["model_calls"] == 0
+    assert not chrome_page.exceptions
+
+
+def test_changed_files_lists_only_what_the_turn_edited(client, chrome_page):
+    sid = create(client)
+    cwd = client.hub.cwd
+    (cwd / "same.txt").write_text("one\n")
+    (cwd / "edited.txt").write_text("one\n")
+    controller = client.hub.controller(sid)
+    commit = controller.snaps.checkpoint("a turn")
+    (cwd / "edited.txt").write_text("two\n")
+    controller.report_changes(commit)
+    start(chrome_page, client, sid)
+    chrome_page.eval("freehandWorkbench.open('files')")
+    chrome_page.wait_for("document.querySelectorAll('.file-row').length === 2")
+    chrome_page.eval("document.querySelector('.files-bar [aria-haspopup=menu]').click()")
+    chrome_page.wait_for("Boolean(document.querySelector('[role=menu]'))")
+    chrome_page.eval("[...document.querySelectorAll('[role=menuitem]')]"
+                     ".find((b) => b.textContent.includes('Changed files')).click()")
+    chrome_page.wait_for("document.querySelectorAll('.file-row').length === 1")
+    names = "[...document.querySelectorAll('.file-row .file-name')].map((b) => b.textContent.trim())"
+    assert chrome_page.eval(names) == ["edited.txt"]
     assert not chrome_page.exceptions
 
 
