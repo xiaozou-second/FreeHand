@@ -33,7 +33,7 @@ See [web-ui.md](web-ui.md) for general interface behaviour and keyboard interact
 | Worktrees | List, create and open isolated branches/folders, and remove clean worktrees. Dirty worktrees are never force-removed, and conversations are not copied automatically. |
 | Git | Status, working-tree and staged diffs, per-file stage/unstage, commit, commit inspection, branch switch/create/merge/safe delete, remotes, fetch/pull/push and stash. Pull is fast-forward only; force push is not offered. |
 | Merge conflicts | Displays Git's conflict state so you can resolve files in an editor and stage them. Not a built-in three-way merge editor. |
-| Integrated terminal | Independent PTYs, multiple tabs, keyboard/paste, `Ctrl-C`, resize and exit status. Terminal output is never sent to the model automatically. Needs a POSIX pty, so it is not available on native Windows (use WSL2). |
+| Integrated terminal | Independent shells (a PTY on macOS and Linux, a Windows pseudo console there), multiple tabs, keyboard/paste, `Ctrl-C`, resize and exit status. Terminal output is never sent to the model automatically. |
 | Diff review | Add file references, selected lines and review comments from Git or turn diffs into the composer draft; nothing is sent until you send it. |
 | External editors | Open a file (at line) or folder with VS Code, Cursor, Windsurf or Zed CLIs when the chosen editor's CLI is installed. |
 | Files and artifacts | Full project file tree and session data directory, modified filter, recent-modified sort, copy path, download, reveal/open in system app and Save As. |
@@ -93,7 +93,7 @@ provide filesystem-level transactions.
   sequence numbers so stale unload requests cannot overwrite newer edits. Attachments persist once read, with a 96 MB
   total cap for drafts and state. Failed saves warn explicitly and allow exporting drafts from Service health. The
   desktop app also keeps a `0600` write-ahead copy and replays unacknowledged edits after a service restart.
-- **Integrated terminals:** they need a POSIX pty, so a native Windows session answers with why it cannot start one;
+- **Integrated terminals:** a Windows session runs them through ConPTY, in the bash the model's commands use;
   terminals survive panel switches and window closes/reopens, and stop when the background
   service restarts (restarting the service is refused while a model turn is running). The built-in terminal renderer
   (`src/freehand/web/terminal.js`) supports 16/256/true colour, text attributes, cursor movement, scroll regions,

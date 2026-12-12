@@ -2,10 +2,7 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
-
-import pytest
 
 from freehand import server, session
 from test_server import Client
@@ -78,7 +75,6 @@ def test_port_change_restores_text_attachments_preferences_and_session(client, c
         second.close()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="the integrated terminal needs a POSIX pty")
 def test_terminal_does_not_send_model_messages_and_appearance_survives_reload(client, chrome_page):
     sid = create(client)
     start(chrome_page, client, sid)

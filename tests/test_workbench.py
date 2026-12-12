@@ -201,7 +201,6 @@ def test_git_operations_and_isolated_worktree(client):
     assert not path.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="the integrated terminal needs a POSIX pty")
 def test_terminal_interaction_interrupt_and_owner_isolation(client):
     sid, other = create(client), create(client, True)
     status, terminal = post(client, "terminal", sid, action="start")
@@ -211,16 +210,36 @@ def test_terminal_interaction_interrupt_and_owner_isolation(client):
     assert post(client, "terminal", sid, action="input", id=tid, text="printf 'term-%s\\n' ready\n")[0] == 200
     def output():
         return get(client, "terminals", sid, id=tid)[1]["items"][0]["output"]
-    wait_until(lambda: "term-ready" in output(), what="interactive terminal output")
+    wait_until(lambda: "term-ready" in output(), timeout=60, what="interactive terminal output")
     assert post(client, "terminal", sid, action="resize", id=tid, rows=40, cols=110)[0] == 200
-    post(client, "terminal", sid, action="input", id=tid, text="sleep 30\n")
-    time.sleep(0.2)
-    assert post(client, "terminal", sid, action="input", id=tid, text="\x03")[0] == 200
-    post(client, "terminal", sid, action="input", id=tid, text="printf 'after-%s\\n' interrupt\n")
-    wait_until(lambda: "after-interrupt" in output(), what="terminal interrupt")
+    # The command says it has started before it sleeps: Ctrl-C must reach the shell's foreground command, which a
+    # console (unlike a pty) takes a moment to set up.
+    post(client, "terminal", sid, action="input", id=tid, text="printf 'sleeping-%s\\n' now; sleep 30\n")
+    wait_until(lambda: "sleeping-now" in output(), timeout=60, what="the sleeping command")
+    # A console turns the byte into a key event for whatever owns it at that moment; a loaded machine can deliver
+    # it before the shell's foreground command does, so the interrupt is repeated until the shell takes one.
+    end = time.time() + 30
+    while time.time() < end and "after-interrupt" not in output():
+        time.sleep(0.3)
+        assert post(client, "terminal", sid, action="input", id=tid, text="\x03")[0] == 200
+        time.sleep(0.2)
+        post(client, "terminal", sid, action="input", id=tid, text="printf 'after-%s\\n' interrupt\n")
+        time.sleep(0.5)
+    assert "after-interrupt" in output()
     assert post(client, "terminal", sid, action="close", id=tid)[0] == 200
     assert not get(client, "terminals", sid)[1]["items"]
     assert client.hub.controller(sid).agent.meta["model_calls"] == 0
+
+
+def test_a_terminal_reports_its_shells_exit_status(client):
+    sid = create(client)
+    tid = post(client, "terminal", sid, action="start")[1]["id"]
+    try:
+        assert post(client, "terminal", sid, action="input", id=tid, text="exit 7\n")[0] == 200
+        wait_until(lambda: get(client, "terminals", sid, id=tid)[1]["items"][0]["exit"] == 7,
+                   what="the shell's exit status")
+    finally:
+        assert post(client, "terminal", sid, action="close", id=tid)[0] == 200
 
 
 def test_terminal_poll_reads_a_snapshot_when_a_terminal_starts_mid_poll(client):
@@ -385,7 +404,6 @@ def test_app_inbox_keeps_outcomes_and_usage_is_local(client):
     assert get(client, "usage")[1]["items"][0]["id"] == sid
 
 
-@pytest.mark.skipif(os.name != "posix", reason="the integrated terminal needs a POSIX pty")
 def test_active_terminal_keeps_its_session_and_workspace(client, tmp_path):
     sid = create(client, True)
     t = post(client, "terminal", sid, action="start")[1]["id"]
@@ -424,9 +442,3 @@ def test_compaction_settings_defaults_validation_and_current_session(client):
         controller.busy = False
     assert controller.agent.meta["model_calls"] == 0
 
-
-@pytest.mark.skipif(os.name != "nt", reason="the pty the terminal panel needs is the POSIX host's")
-def test_the_terminal_panel_says_why_windows_cannot_open_one(client):
-    sid = create(client)
-    status, data = post(client, "terminal", sid, action="start")
-    assert status == 409 and "WSL2" in data["error"]

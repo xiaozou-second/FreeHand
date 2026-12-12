@@ -1,4 +1,4 @@
-"""User-operated PTYs. They do not send commands or output to the agent."""
+"""User-operated terminals. They do not send commands or output to the agent."""
 from __future__ import annotations
 
 import codecs
@@ -15,10 +15,18 @@ from pathlib import Path
 from typing import Any
 
 
+def open_terminal(cwd: Path, owner: str) -> Any:
+    """A terminal of this host: a pty on POSIX, a pseudo console (ConPTY) on Windows."""
+    if os.name == "nt":
+        from freehand.terminals_windows import ConPTYTerminal
+        return ConPTYTerminal(cwd, owner)
+    return Terminal(cwd, owner)
+
+
 class Terminal:
     def __init__(self, cwd: Path, owner: str) -> None:
         if os.name != "posix":
-            raise ValueError("The terminal panel needs a POSIX pty: on Windows, use WSL2 for terminals.")
+            raise ValueError("This terminal needs a POSIX pty; Windows terminals go through freehand.terminals_windows.")
         import fcntl
         import termios
         self.id, self.owner, self.cwd, self.name = uuid.uuid4().hex, owner, str(cwd), ""

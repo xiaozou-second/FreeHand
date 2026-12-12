@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 from freehand import __version__, limits, session, workbench_state
 from freehand.runtime import auth, host
-from freehand.terminals import Terminal
+from freehand.terminals import open_terminal
 
 
 class WorkbenchError(ValueError):
@@ -282,7 +282,7 @@ class Workbench:
         self.hub = hub
         auth.home().mkdir(parents=True, exist_ok=True, mode=0o700)
         self.started = time.time()
-        self.terminals: dict[str, Terminal] = {}
+        self.terminals: dict[str, Any] = {}          # a pty Terminal or a Windows pseudo console
         self.lock = threading.RLock()
 
     def context(self, data: dict) -> tuple[Any, Path]:
@@ -590,8 +590,8 @@ class Workbench:
                 require(command is None or (isinstance(command, str) and len(command) <= 4000),
                         "A script is one command line of up to 4000 characters.")
                 try:
-                    term = Terminal(cwd, c.dir.name)
-                except ValueError as exc:                    # a host without a pty: said, not a broken request
+                    term = open_terminal(cwd, c.dir.name)
+                except ValueError as exc:                    # a host without one: said, not a broken request
                     raise WorkbenchError(str(exc), 409) from None
                 term.name = str(name)[:60] if isinstance(name, str) else ""
                 self.terminals[term.id] = term

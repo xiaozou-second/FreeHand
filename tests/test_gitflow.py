@@ -2,8 +2,6 @@
 the person, offline, with no model call."""
 from __future__ import annotations
 
-import os
-
 from pathlib import Path
 import subprocess
 
@@ -142,7 +140,6 @@ def test_a_conversation_in_a_new_worktree_is_listed_under_its_project_and_merges
     assert [(p["path"], [r["branch"] for r in p["sessions"]]) for p in projects] == [(str(cwd), ["fh/task"])]
 
 
-@pytest.mark.skipif(os.name != "posix", reason="a project script runs in an integrated terminal, which needs a pty")
 def test_project_scripts_are_the_persons_and_run_in_a_terminal(client):
     cwd = client.hub.cwd
     status, saved = post(client, "scripts", None, folder=str(cwd),
